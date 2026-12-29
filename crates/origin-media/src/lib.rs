@@ -1,5 +1,5 @@
-//! Local metadata, independent of the desktop UI.
-use anyhow::{Context, Result, ensure};
+//! Local metadata and thumbnail decoding, independent of the desktop UI.
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::{self, Path, PathBuf};
 use std::process::Command;
@@ -171,6 +171,77 @@ pub fn probe(file: &Path) -> Result<Source> {
     })
 }
 
+pub struct Frame {
+    pub at_ms: u64,
+    pub png: Vec<u8>,
+}
+
+// showinfo can describe several frames even with -frames:v 1. Read the first
+// integer timestamp after settb=AVTB to avoid rounding of long pts_time values.
+fn first_pts_us(log: &str) -> Option<u64> {
+    log.lines()
+        .filter(|line| line.starts_with("[Parsed_showinfo_"))
+        .find_map(|line| {
+            line.split_once(" pts:")?
+                .1
+                .split_whitespace()
+                .next()?
+                .parse()
+                .ok()
+        })
+}
+
+/// Return the first decoded frame at or after a playback offset.
+pub fn frame(source: &Source, at_ms: u64) -> Result<Frame> {
+    ensure!(source.kind == Kind::Video, "frame requires a video file");
+    let seek = format!("{}.{:03}", at_ms / 1000, at_ms % 1000);
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args([
+        "-hide_banner",
+        "-nostdin",
+        "-loglevel",
+        "info",
+        "-copyts",
+        "-start_at_zero",
+        "-ss",
+        &seek,
+    ]);
+    local_input(&mut cmd, &source.source_id);
+    let output = cmd
+        .args([
+            "-map",
+            "0:V:0",
+            "-vf",
+            "scale=320:320:force_original_aspect_ratio=decrease,settb=AVTB,showinfo",
+            "-frames:v",
+            "1",
+            "-fps_mode",
+            "passthrough",
+            "-c:v",
+            "png",
+            "-f",
+            "image2pipe",
+            "pipe:1",
+        ])
+        .output()
+        .context("cannot run ffmpeg, check PATH")?;
+    let log = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        bail!("ffmpeg: {}", log.trim());
+    }
+    ensure!(
+        output.stdout.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "no frame at or after {at_ms} ms"
+    );
+    let pts = first_pts_us(&log).context("missing FFmpeg presentation time")?;
+    let actual = (pts + 500) / 1000;
+    ensure!(actual >= at_ms, "unexpected frame before requested offset");
+    Ok(Frame {
+        at_ms: actual,
+        png: output.stdout,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,5 +254,12 @@ mod tests {
             assert!(kind(Path::new(&format!("a.{ext}"))).is_some());
         }
         assert!(kind(Path::new("clip.mp4.bak")).is_none());
+    }
+
+    #[test]
+    fn first_frame_uses_precise_pts() {
+        let log = "metadata pts: 1\n[Parsed_showinfo_1 @ 1] config in time_base: 1/1000000\n[Parsed_showinfo_1 @ 1] n: 0 pts:1234567890 pts_time:1234.57\n[Parsed_showinfo_1 @ 1] n: 1 pts: 1234600000";
+        assert_eq!(first_pts_us(log), Some(1234567890));
+        assert_eq!(first_pts_us(""), None);
     }
 }
