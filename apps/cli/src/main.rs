@@ -16,12 +16,33 @@ use walkdir::WalkDir;
     about = "Inspect local media and extract frame previews"
 )]
 struct Cli {
+    /// SQLite catalog for index, status and list. Defaults to local app data.
+    #[arg(long, global = true)]
+    db: Option<PathBuf>,
     #[command(subcommand)]
     command: Action,
 }
 
 #[derive(Subcommand)]
 enum Action {
+    /// Persist metadata, skip unchanged files and retry unfinished jobs.
+    Index {
+        folder: PathBuf,
+        /// Concurrent hashing and probe jobs (1 to 8).
+        #[arg(long, default_value_t = 2)]
+        workers: usize,
+        /// Re-read every file even when its size and timestamp match.
+        #[arg(long)]
+        verify: bool,
+    },
+    /// Show drive availability and job counts for each indexed root.
+    Status,
+    /// Stream stored metadata and errors, including offline locations.
+    List {
+        /// Only include copies with identical file contents.
+        #[arg(long)]
+        duplicates: bool,
+    },
     /// Recursively print one JSON record per supported file.
     Scan { folder: PathBuf },
     /// Print metadata for one local file.
@@ -71,7 +92,41 @@ fn scan(folder: &Path, out: &mut impl Write) -> Result<()> {
 
 fn main() -> Result<()> {
     let mut out = io::stdout().lock();
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    let catalog = || {
+        cli.db
+            .or_else(|| dirs::data_local_dir().map(|d| d.join("Origin").join("library.sqlite3")))
+            .context("cannot locate app data, specify --db")
+    };
+    match cli.command {
+        Action::Index {
+            folder,
+            workers,
+            verify,
+        } => {
+            let db = catalog()?;
+            let mut last = std::time::Instant::now();
+            eprintln!("Catalog: {}", db.display());
+            let stats = origin_index::index(&folder, &db, workers, verify, |p| {
+                if last.elapsed().as_secs() >= 1 {
+                    eprintln!(
+                        "{} discovered, {} skipped, {} indexed, {} failed",
+                        p.discovered, p.skipped, p.indexed, p.failed
+                    );
+                    last = std::time::Instant::now();
+                }
+            })?;
+            writeln!(out, "{}", serde_json::to_string(&stats)?)?;
+            ensure!(
+                stats.failed == 0,
+                "{} failed file(s), use list to inspect errors",
+                stats.failed
+            );
+        }
+        Action::Status => origin_index::status(&catalog()?, |row| Ok(writeln!(out, "{row}")?))?,
+        Action::List { duplicates } => {
+            origin_index::list(&catalog()?, duplicates, |row| Ok(writeln!(out, "{row}")?))?
+        }
         Action::Scan { folder } => scan(&folder, &mut out)?,
         Action::Probe { file } => writeln!(out, "{}", serde_json::to_string(&probe(&file)?)?)?,
         Action::Frame {

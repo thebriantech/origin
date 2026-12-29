@@ -4,7 +4,7 @@
 <h1 align="center">Origin</h1>
 <p align="center">Find the original image, video frame or sound effect in your local media library.</p>
 
-**Status — early Rust prototype.** Work starts with reading media and verifying frame timestamps. Search, the desktop app and MCP are planned.
+**Status — Rust CLI prototype.** Index local metadata, find exact copies and export video previews. Semantic search, the desktop app and MCP are planned.
 
 ## Run the prototype
 
@@ -24,11 +24,33 @@ Open `preview.png`. The clock in the frame should read **1.200**. The clip start
 
 | Command | Output |
 | --- | --- |
+| `index <folder>` | Create or update the persistent SQLite catalog and report file counts and bytes hashed. |
+| `status` | One JSON line per source folder with availability and job counts. |
+| `list [--duplicates]` | Stored locations, metadata, SHA-256 digests and errors. The optional filter shows all ready locations sharing a digest. |
 | `scan <folder>` | One JSON line per readable image, video or audio file. Reports errors on stderr, continues scanning and exits with failure if any file failed. |
 | `probe <file>` | JSON metadata including codecs, dimensions, rotation and timing where available. |
 | `frame <video> --at-ms <ms> --output <new.png>` | A PNG preview up to 320 × 320 and the presentation time of the first frame at or after the requested offset. |
 
-The scanner considers JPEG, PNG, WebP, MP4, MOV, WAV, FLAC and MP3. It launches ffprobe per file and keeps no persistent index. The temporary `source_id` is the absolute local path. Moving a file changes its ID. Remove private paths before sharing output.
+Both `scan` and `index` consider JPEG, PNG, WebP, MP4, MOV, WAV, FLAC and MP3. Use `scan` for a one-time inspection. Its `source_id` is the absolute local path. The persistent catalog assigns an integer `asset_id` per location. Keep catalog files and paths private.
+
+## Index a folder
+
+After generating the smoke data above, run the following commands. The second index call should skip all four files and report zero bytes hashed.
+
+```sh
+cargo run --locked -- index smoke/gallery --db smoke/demo.db --workers 2
+cargo run --locked -- status --db smoke/demo.db
+cargo run --locked -- list --db smoke/demo.db
+cargo run --locked -- index smoke/gallery --db smoke/demo.db
+cargo run --locked -- list --duplicates --db smoke/demo.db
+```
+
+For a real library, build with `cargo build --release --locked`, then run `origin index "/path/to/media"` using the executable in `target/release`. By default the catalog lives in `Origin/library.sqlite3` under the user's local app data directory. To choose a different local disk, pass the same `--db` path to every catalog command. Use a dedicated .db, .sqlite or .sqlite3 file outside your media folders.
+
+- Pick disjoint folders. Each new or modified file gets a metadata probe and a full streaming SHA-256 read. The first pass can be I/O intensive. `--workers` controls concurrent jobs (1–8, default 2). Progress goes to stderr and JSON goes to stdout.
+- Repeat `index` after interruption or after adding files. It walks the folder again, skipping completed files with the same size and modification time. Use `--verify` to force a full read if those attributes may have been preserved during edits.
+- A damaged file leaves a failed job and a nonzero exit code. Inspect `list` for errors. The next scan retries failures. Missing files retain their last metadata. Exact copies are kept at all locations. Nothing is deleted from your media folders.
+- Run `status` to check disconnected drives. The catalog stays readable offline. Reconnect at the same path and rerun `index`. A different folder or drive at that path is rejected. Automatic remapping to new drive letters is pending.
 
 ## Planned workflow
 

@@ -11,6 +11,8 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap = { version = "4", features = ["derive"] }
+dirs = "6"
+origin-index = { path = "../../crates/origin-index" }
 origin-media = { path = "../../crates/origin-media" }
 serde_json.workspace = true
 walkdir = "2"

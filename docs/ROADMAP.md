@@ -32,15 +32,17 @@ The identifiers below are local backlog references. No GitHub issues are require
 |---|---|---|---|
 | O-01 | Build a rights-cleared mixed-media corpus and query manifest | A fixed seed reproduces transformations. Label expected assets, intervals where applicable and missing sources. Freeze the evaluation split | — |
 | O-02 | Probe and decode video with FFmpeg | Emit source ID, presentation time and thumbnail. Test variable frame rate, rotation and a file with a nonzero start time | O-01 |
-| O-03 | Implement a baseline search script | Encode sampled frames once. A screenshot, English text and Vietnamese text each return top candidates with timestamps. Record model revision and preprocessing | O-02 |
-| O-04 | Add verification and time refinement | Compare plain vector retrieval with local feature matching and dense decoding around hits. Return inconclusive on insufficient evidence | O-03 |
+| O-03.1 | Persist local media metadata in SQLite | Skip unchanged files, resume interrupted work, retain offline locations and report byte-identical duplicates | O-01, O-02 |
+| O-03.2 | Sample video frames for indexing | Persist sample times and source references. Verify seeks against the VFR fixture | O-03.1 |
+| O-03.3–6 | Implement baseline retrieval | Encode sampled frames once. A screenshot, English text and Vietnamese text each return top candidates with timestamps. Record model revision and preprocessing | O-03.2 |
+| O-04 | Add verification and time refinement | Compare plain vector retrieval with local feature matching and dense decoding around hits. Return inconclusive on insufficient evidence | O-03.3–6 |
 | O-08 | Index still images as sources | Text and cropped references return the original still, thumbnail and dimensions without a timestamp | O-01 |
 | O-09 | Test sound retrieval separately from speech | Text and example sounds retrieve standalone SFX and timed sound events in video with transcription disabled | O-01, O-02 |
 | O-05 | Measure indexing, search and storage | Run the [evaluation protocol](EVALUATION.md). Save per-query results, failures and machine details. Include the cost of previews | O-03, O-04, O-08, O-09 |
 | O-06 | Decide the alpha scope | Record which configuration wins, what failed and whether source verification is ready. Update the architecture decisions | O-05 |
 | O-07 | Test Iced with wgpu and tiny-skia | Build on all three desktop OS families. Test the same virtualized gallery and preview in both modes where available. Document unsupported configurations and manual gaps | Independent of O-01 to O-06 |
 
-**First pull request** — O-01 and O-02 only. Use a small reproducible fixture and one manually verified timestamp. Exclude model weights and personal footage. Do not start with a UI framework.
+**Current implementation** — O-01 and O-02 have a synthetic development fixture and a manually checked timestamp. O-03.1 adds a [persistent metadata catalog](../README.md#index-a-folder). No personal footage or model weights are included. Real archive throughput and retrieval accuracy remain unmeasured.
 
 ## Follow-up backlog
 
