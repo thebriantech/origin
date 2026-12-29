@@ -1,0 +1,38 @@
+# Desktop compatibility plan
+
+**Status — proposed. No Origin desktop build or hardware combination has been validated yet.**
+
+Editors should be able to search, index, preview and reconnect drives without a dedicated GPU, a vendor SDK, Python or a local web server. A functioning OS desktop and display driver are still required. Start with [Iced](https://github.com/iced-rs/iced) because it offers [both renderers](https://docs.rs/iced_renderer/latest/src/iced_renderer/lib.rs.html) in one Rust UI. The prototype must demonstrate acceptable usability on integrated graphics and with software rendering.
+
+## Initial targets
+
+| Target for validation | UI acceleration candidates | Representative machines or sessions |
+|---|---|---|
+| Windows 11 x86-64 | D3D12 or Vulkan via wgpu | Intel and AMD integrated graphics, NVIDIA and AMD discrete, hybrid laptop, remote desktop |
+| macOS arm64 | Metal via wgpu | Apple Silicon with unified memory, Retina and external display |
+| Linux x86-64, Ubuntu LTS first | Vulkan via wgpu | Mesa Intel and AMD, NVIDIA, both Wayland and X11 |
+
+Record the exact OS build, hardware, driver and enabled backends in every report. Include the available Radeon R7 430 Windows machine as a separate legacy test. Assess Intel Macs, Windows ARM64 and Linux ARM64 separately before advertising support. These are starting points for testing, not minimum system requirements.
+
+## Three independent choices
+
+| Layer | Portable path | Acceleration and recovery |
+|---|---|---|
+| Window and gallery | Iced with tiny-skia | Try [wgpu](https://github.com/gfx-rs/wgpu) on a compatible adapter. On initialization failure, retry in software. Provide a persisted software mode and a proposed `--safe-mode` startup option for driver crashes. |
+| Model inference | ONNX Runtime CPU with a supported model | Probe optional [execution providers](https://onnxruntime.ai/docs/execution-providers/) with a small input. On failure, recreate the session on CPU and retry that batch once. A missing accelerator must not block startup. |
+| Decode and playback | FFmpeg software decoding | Validate the selected codec, profile and device on real frames. On failure, reopen in software at the last checkpoint. Offer a smaller preview or frame stepping for heavy streams. |
+
+Treat each mode independently. A working graphics adapter does not guarantee an AI provider or hardware decoder. [FFmpeg's available acceleration list](https://ffmpeg.org/ffmpeg.html) describes build capabilities. Record what actually ran. Prefer bounded thumbnail caches and a small decode queue. On integrated GPUs measure shared memory pressure while indexing. No GPU-only shaders or textures should be required for basic search, result inspection or preview.
+
+## O-07 · smallest useful desktop test
+
+On each platform, open an orientation-tagged photo, scrub a video and audition standalone sound effects (SFX) from their waveforms. Verify that a missing audio output device leaves search and visual previews usable and shows an actionable playback message.
+
+1. Build the Rust core and native desktop on Windows, macOS and Linux in CI. Run headless engine tests without creating a window. Record GUI and physical-device tests separately.
+2. Display 10,000 fixture records in a virtualized thumbnail grid with search, keyboard navigation and a side preview. Reuse one design in both modes. Test Vietnamese IME, mixed scripts, focus, light/dark themes and display scaling at 100%, 150% and 200% where available.
+3. Launch in auto and forced software modes. Simulate unavailable adapter, inference provider and hardware decoder separately. Confirm search and preview still work. Check the app can restart in safe mode without losing its index.
+4. Test seek and scrub with a short authorized 1080p clip while indexing. Record cold start, idle CPU and RAM, peak working set, shared GPU memory where observable, P95 frame time, input delay and dropped frames. Repeat scrolling to check cache bounds. Keep the visual identity and controls consistent across renderers.
+5. Check paste, file drop, screen capture and shortcut conflicts. Handle [macOS permission denial](https://support.apple.com/guide/mac-help/control-access-to-screen-and-system-audio-recording-mchld6aa7d23/mac) and [Linux screenshot portals](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Screenshot.html). If capture or global shortcuts are unavailable, keep in-app paste and file selection usable.
+6. Install a release build on a clean machine without developer tools. After initial model setup, run the first demo offline. Record results per target as passed, degraded, failed or untested. Claim support only for observed configurations.
+
+If Iced fails a required workflow, reproduce that failure with a second toolkit before switching. Compare with identical gallery data, decode settings and cache budgets.
