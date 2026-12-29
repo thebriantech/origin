@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/origin-media"]
+members = ["apps/cli", "crates/origin-media"]
 
 [workspace.package]
 version = "0.1.0"

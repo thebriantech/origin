@@ -4,6 +4,22 @@
 <h1 align="center">Origin</h1>
 <p align="center">Find the original image, video frame or sound effect in your local media library.</p>
 
+**Status — early Rust prototype.** Work starts with reading media and verifying frame timestamps. Search, the desktop app and MCP are planned.
+
+## Run the prototype
+
+Install stable Rust with Cargo and put `ffmpeg` and `ffprobe` on your PATH.
+
+Run `cargo run --locked -- --help` to see the available commands.
+
+| Command | Output |
+| --- | --- |
+| `scan <folder>` | One JSON line per readable image, video or audio file. Reports errors on stderr, continues scanning and exits with failure if any file failed. |
+| `probe <file>` | JSON metadata including codecs, dimensions, rotation and timing where available. |
+| `frame <video> --at-ms <ms> --output <new.png>` | A PNG preview up to 320 × 320 and the presentation time of the first frame at or after the requested offset. |
+
+The scanner considers JPEG, PNG, WebP, MP4, MOV, WAV, FLAC and MP3. It launches ffprobe per file and keeps no persistent index. The temporary `source_id` is the absolute local path. Moving a file changes its ID. Remove private paths before sharing output.
+
 ## Planned workflow
 
 The editor adds a folder with photos, videos and standalone sound effects. Searching for *rain on a tin roof* in Images finds stills, Videos finds scenes and Sound Effects finds recordings to audition. A sound can also come from a video soundtrack. Each hit identifies the source file and, for timed media, the matching interval.

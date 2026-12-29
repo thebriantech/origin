@@ -1,0 +1,19 @@
+[package]
+name = "origin-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "origin"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+origin-media = { path = "../../crates/origin-media" }
+serde_json.workspace = true
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = "3"
