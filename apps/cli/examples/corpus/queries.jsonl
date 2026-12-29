@@ -1,0 +1,6 @@
+{"id":"frame","kind":"image","query":"queries/frame.png","expected":[{"group":"01.mp4","start_ms":1200,"end_ms":1500}]}
+{"id":"still","kind":"image","query":"queries/crop.png","variant":"crop","crop_xywh":[40,10,100,100],"expected":[{"group":"03.png"}]}
+{"id":"sound","kind":"sound_example","query":"queries/sample.wav","expected":[{"group":"04.wav","start_ms":0,"end_ms":120}]}
+{"id":"bars-en","kind":"visual_text","query":"horizontal color bars","lang":"en","pair":"bars","expected":[{"group":"02.mov","start_ms":0,"end_ms":1000}]}
+{"id":"bars-vi","kind":"visual_text","query":"các dải màu nằm ngang","lang":"vi","pair":"bars","expected":[{"group":"02.mov","start_ms":0,"end_ms":1000}]}
+{"id":"absent","kind":"image","query":"queries/absent.png","expected":[]}

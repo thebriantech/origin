@@ -9,6 +9,19 @@
 
 ## Corpus
 
+### Reproducible smoke test
+
+Run the [quick start](../README.md#run-the-prototype) in a fresh checkout. Only `smoke/gallery` is scanned. The [query manifest](../apps/cli/examples/corpus/queries.jsonl) uses gallery filenames as group IDs and half-open playback intervals in milliseconds. The generator copies it to `smoke/queries.jsonl`. This fixed development set contains synthetic test patterns and noise (seed 42). Keep it separate from any held-out retrieval benchmark.
+
+| File | Check |
+| --- | --- |
+| 01.mp4 | Variable frame rate and a 5 s container offset. Request 1050 ms and compare the preview with `smoke/queries/frame.png`, extracted independently by frame ordinal. Both should show 1.200 and a blue patch on the left. |
+| 02.mov | A 90° display rotation turns 160 × 90 encoded bars into a portrait preview. |
+| 03.png | A 200 × 120 test pattern with a fixed crop query. |
+| 04.wav | A 250 ms noise burst and a 120 ms reference sample. |
+
+The absent query has no source in the gallery. The text and media queries are inputs for future retrieval tests. The current tests cover metadata, decoding and file handling.
+
 ### Real-world evaluation
 
 Begin with a generated smoke fixture for timestamp correctness. For real evaluation, assemble 2–5 hours of authorized footage across at least 30 files. Include handheld B-roll, gameplay with a persistent HUD, interviews, screen recordings, short cuts, low-texture scenes and nearly identical takes. Include H.264, HEVC and variable-frame-rate footage where available. Keep raw clips, index files, previews, transcripts and absolute paths outside Git.

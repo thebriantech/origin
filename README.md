@@ -8,9 +8,19 @@
 
 ## Run the prototype
 
-Install stable Rust with Cargo and put `ffmpeg` and `ffprobe` on your PATH.
+Install stable Rust with Cargo and put `ffmpeg` and `ffprobe` on your PATH. The fixture generator needs FFmpeg with `-display_rotation` and the standard test sources. Tested on Windows x64 with FFmpeg 9.1.
 
-Run `cargo run --locked -- --help` to see the available commands.
+From a fresh checkout, run these commands in the repository root.
+
+```sh
+cargo run --locked --example fixtures -- smoke
+cargo run --locked -- scan smoke/gallery
+cargo run --locked -- probe smoke/gallery/01.mp4
+cargo run --locked -- frame smoke/gallery/01.mp4 --at-ms 1050 --output preview.png
+cargo test --locked --workspace
+```
+
+Open `preview.png`. The clock in the frame should read **1.200**. The clip starts at 5 seconds in its container. Relative to playback, the frame at 900 ms is followed by one at 1200 ms. The CLI returns `requested_ms` and the actual `at_ms` separately. Use new paths for the fixture directory and preview each time.
 
 | Command | Output |
 | --- | --- |
