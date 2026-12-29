@@ -3,3 +3,14 @@
 /preview.png
 .DS_Store
 Thumbs.db
+
+# Local catalogs contain private media paths.
+*.sqlite
+*.sqlite-*
+*.sqlite.lock
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.lock
+*.db
+*.db-*
+*.db.lock
