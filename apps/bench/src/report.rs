@@ -165,6 +165,16 @@ fn render(v: &Value, vi: bool, index: usize) -> Result<String> {
                 n(&v["warmup"])?,
                 tr("warm-up requests", "lượt làm nóng")
             );
+            if let Some(ms) = v["warmup_ms"].get(0) {
+                html += &format!(
+                    "<p>{} <b>{}</b></p>",
+                    tr(
+                        "First warm-up including cache setup",
+                        "Lượt đầu gồm thời gian tạo bộ nhớ đệm"
+                    ),
+                    elapsed(time(ms)?)
+                );
+            }
             html += "<div class='stats'>";
             for k in ["p50", "p95", "p99"] {
                 html += &format!(
