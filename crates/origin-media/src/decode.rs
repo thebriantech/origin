@@ -1,0 +1,126 @@
+//! Decode one video in presentation order without seeking per sample.
+use anyhow::{Context, Result, ensure};
+use std::{
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Command, Stdio},
+    sync::mpsc::{self, Receiver},
+    thread,
+    time::Duration,
+};
+
+pub(crate) struct Pixels {
+    pub us: u64,
+    pub width: u16,
+    pub height: u16,
+    pub rgb: Vec<u8>,
+}
+
+fn consume(
+    mut input: impl BufRead,
+    times: Receiver<(u64, u64)>,
+    mut visit: impl FnMut(&Pixels) -> Result<()>,
+) -> Result<u64> {
+    let mut frame = Pixels {
+        us: 0,
+        width: 0,
+        height: 0,
+        rgb: Vec::new(),
+    };
+    let mut count = 0;
+    let mut line = String::new();
+    loop {
+        // PPM frames are self-delimiting even if the input changes dimensions.
+        line.clear();
+        if input.read_line(&mut line)? == 0 {
+            break;
+        }
+        ensure!(line == "P6\n", "unexpected FFmpeg image format");
+        line.clear();
+        input.read_line(&mut line)?;
+        let mut parts = line.split_whitespace();
+        frame.width = parts.next().context("missing width")?.parse()?;
+        frame.height = parts.next().context("missing height")?.parse()?;
+        ensure!(
+            (1..=224).contains(&frame.width) && (1..=224).contains(&frame.height),
+            "invalid thumbnail dimensions"
+        );
+        let mut max = [0; 4];
+        input.read_exact(&mut max)?;
+        ensure!(&max == b"255\n", "expected 8-bit RGB");
+        frame
+            .rgb
+            .resize(usize::from(frame.width) * usize::from(frame.height) * 3, 0);
+        input.read_exact(&mut frame.rgb)?;
+        let (n, us) = times
+            .recv_timeout(Duration::from_secs(5))
+            .context("missing presentation timestamp")?;
+        ensure!(n == count && us >= frame.us, "out-of-order FFmpeg output");
+        frame.us = us;
+        visit(&frame)?;
+        count += 1;
+    }
+    ensure!(times.recv().is_err(), "frame and timestamp counts differ");
+    Ok(count)
+}
+
+pub(crate) fn decode(path: &Path, visit: impl FnMut(&Pixels) -> Result<()>) -> Result<u64> {
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args([
+        "-hide_banner",
+        "-nostdin",
+        "-nostats",
+        "-xerror",
+        "-loglevel",
+        "info",
+        "-copyts",
+        "-start_at_zero",
+        "-threads",
+        "2",
+        "-filter_threads",
+        "1",
+    ]);
+    super::local_input(&mut cmd, &std::path::absolute(path)?);
+    let mut child=cmd.args(["-map","0:V:0","-vf",
+        "scale=224:224:force_original_aspect_ratio=decrease,format=rgb24,settb=AVTB,showinfo=checksum=0",
+        "-fps_mode","passthrough","-threads","1","-c:v","ppm","-f","image2pipe","pipe:1"])
+        .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("cannot start ffmpeg")?;
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    // Keep diagnostics draining while stdout is blocked. Pair frame indices
+    // with integer microseconds, never derive timestamps from nominal FPS.
+    let (send, times) = mpsc::sync_channel(32);
+    let reader = thread::spawn(move || {
+        let mut last = String::new();
+        for bytes in BufReader::new(stderr).split(b'\n') {
+            let Ok(bytes) = bytes else { break };
+            let line = String::from_utf8_lossy(&bytes);
+            if let Some(us) = super::first_pts_us(&line) {
+                if let Some(n) = line
+                    .split_once(" n:")
+                    .and_then(|(_, s)| s.split_whitespace().next()?.parse().ok())
+                    && send.send((n, us)).is_err()
+                {
+                    break;
+                }
+            } else if !line.starts_with("[Parsed_showinfo_") {
+                last = line.chars().take(400).collect();
+            }
+        }
+        last
+    });
+    let decoded = consume(BufReader::new(stdout), times, visit);
+    if decoded.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    let diagnostic = reader
+        .join()
+        .map_err(|_| anyhow::anyhow!("timestamp reader failed"))?;
+    let count = decoded?;
+    ensure!(
+        status.success() && count > 0,
+        "FFmpeg failed or returned no frames: {diagnostic}"
+    );
+    Ok(count)
+}

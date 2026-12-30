@@ -1,4 +1,6 @@
 //! Local metadata and thumbnail decoding, independent of the desktop UI.
+mod decode;
+pub mod sampling;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::{self, Path, PathBuf};
