@@ -2918,6 +2918,7 @@ dependencies = [
  "origin-media",
  "origin-vision",
  "rfd",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -7,6 +7,9 @@ publish.workspace = true
 [features]
 ui-smoke = []
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Com", "Win32_UI_Shell_Common"] }
+
 [dependencies]
 anyhow.workspace = true
 dirs = "6"

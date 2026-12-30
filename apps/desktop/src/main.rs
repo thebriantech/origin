@@ -496,7 +496,12 @@ impl App {
                     preview
                 };
                 let name = card.path.file_name().unwrap_or_default().to_string_lossy();
-                let path = card.path.display().to_string();
+                let path = library::display_path(&card.path);
+                let folder = card
+                    .path
+                    .parent()
+                    .map(library::display_path)
+                    .unwrap_or_default();
                 let label = card
                     .time
                     .map(clock)
@@ -513,6 +518,18 @@ impl App {
                 let mut info = column![
                     preview,
                     text(short(&name, 26)).size(15),
+                    iced::widget::tooltip(
+                        text(short(
+                            folder.rsplit(['/', '\\']).next().unwrap_or_default(),
+                            28
+                        ))
+                        .size(13)
+                        .color(DIM),
+                        container(text(folder).size(13))
+                            .padding(8)
+                            .style(|_| skin(TILE)),
+                        iced::widget::tooltip::Position::Top,
+                    ),
                     row![
                         control,
                         horizontal_space(),

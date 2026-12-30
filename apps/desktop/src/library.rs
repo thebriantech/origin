@@ -429,13 +429,77 @@ pub fn play(path: &Path, ms: u64) -> Result<()> {
     Ok(())
 }
 
+// SQLite stores canonical Windows paths. Explorer expects ordinary drive or UNC paths.
+pub fn display_path(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{rest}");
+        }
+        if let Some(rest) = path.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return rest.to_owned();
+        }
+    }
+    path.into_owned()
+}
+
+#[cfg(windows)]
+fn select_in_explorer(path: &Path) -> Result<()> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
+        UI::Shell::{SHOpenFolderAndSelectItems, SHParseDisplayName},
+    };
+    let wide: Vec<_> = display_path(path).encode_utf16().chain([0]).collect();
+    // SAFETY: The filename is NUL-terminated and lives through parsing. With zero
+    // children the shell selects the single absolute PIDL in its parent folder.
+    // Free the PIDL and balance each successful COM init on this same thread.
+    let result = unsafe {
+        let init = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+        ensure!(init >= 0, "Could not initialize Explorer ({init:#x})");
+        let mut item = null_mut();
+        let parsed = SHParseDisplayName(wide.as_ptr(), null_mut(), &mut item, 0, null_mut());
+        let status = if parsed >= 0 {
+            let result = SHOpenFolderAndSelectItems(item, 0, null(), 0);
+            CoTaskMemFree(item.cast());
+            result
+        } else {
+            parsed
+        };
+        CoUninitialize();
+        status
+    };
+    ensure!(
+        result >= 0,
+        "Could not select file in Explorer ({result:#x})"
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn shell_paths_preserve_unicode_spaces_and_network_shares() {
+    assert_eq!(
+        display_path(Path::new(r"\\?\C:\Media\Ảnh 01, a.png")),
+        r"C:\Media\Ảnh 01, a.png"
+    );
+    assert_eq!(
+        display_path(Path::new(r"\\?\UNC\nas\Media\A B.wav")),
+        r"\\nas\Media\A B.wav"
+    );
+    assert_eq!(
+        display_path(Path::new(r"C:\Video\a.mp4")),
+        r"C:\Video\a.mp4"
+    );
+}
+
 pub fn reveal(path: &Path) -> Result<()> {
     ensure!(path.is_file(), "Reconnect the drive or refresh the folder.");
     #[cfg(windows)]
-    std::process::Command::new("explorer.exe")
-        .arg("/select,")
-        .arg(path)
-        .spawn()?;
+    select_in_explorer(path)?;
     #[cfg(target_os = "macos")]
     std::process::Command::new("open")
         .arg("-R")
