@@ -1,5 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod gallery;
+mod icons;
 mod imports;
+use gallery::Mode;
 mod library;
 mod viewer;
 use imports::{Control, Imports};
@@ -16,11 +19,11 @@ use library::{Job, PAGE, Page, Visual};
 use std::path::PathBuf;
 
 const BRAND: &[u8] = include_bytes!("../../../assets/brand/origin.png");
-const BG: Color = color!(0x101216);
-const PANEL: Color = color!(0x191c23);
-const TILE: Color = color!(0x22262f);
-const DIM: Color = color!(0xa2adbe);
-const ACCENT: Color = color!(0x77e1c4);
+const BG: Color = color!(0x14151b);
+const PANEL: Color = color!(0x1c1e27);
+const TILE: Color = color!(0x282b37);
+const DIM: Color = color!(0xaab0c2);
+const ACCENT: Color = color!(0xbca9ff);
 
 fn main() -> iced::Result {
     #[cfg(windows)]
@@ -52,19 +55,31 @@ fn main() -> iced::Result {
     let rgba = logo.to_rgba8();
     let icon = window::icon::from_rgba(rgba.to_vec(), rgba.width(), rgba.height()).ok();
     let application = iced::application("Origin   /   Media search", App::update, App::view);
-    #[cfg(any(windows, feature = "ui-smoke"))]
     let application = application.subscription(|_app| {
-        let mut events = Vec::new();
-        #[cfg(windows)]
+        let mut events = vec![window::resize_events().map(|(_, size)| Msg::Width(size.width))];
         events.push(iced::event::listen_with(|event, _, _| {
             if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                 key, modifiers, ..
             }) = event
-                && modifiers.control()
-                && matches!(key.as_ref(), iced::keyboard::Key::Character("v" | "V"))
-                && clipboard_win::is_format_avail(clipboard_win::formats::CF_BITMAP)
+                && modifiers.command()
+                && !modifiers.alt()
+                && !modifiers.shift()
             {
-                return Some(Msg::PasteImage);
+                use iced::keyboard::Key::Character;
+                return match key.as_ref() {
+                    Character("f" | "F") => Some(Msg::Focus),
+                    Character("1") => Some(Msg::Mode(Mode::Scenes)),
+                    Character("2") => Some(Msg::Mode(Mode::Names)),
+                    Character("3") => Some(Msg::Mode(Mode::Sounds)),
+                    Character("4") => Some(Msg::Mode(Mode::Words)),
+                    #[cfg(windows)]
+                    Character("v" | "V")
+                        if clipboard_win::is_format_avail(clipboard_win::formats::CF_BITMAP) =>
+                    {
+                        Some(Msg::PasteImage)
+                    }
+                    _ => None,
+                };
             }
             None
         }));
@@ -74,10 +89,17 @@ fn main() -> iced::Result {
         }
         iced::Subscription::batch(events)
     });
+    let size = Size::new(1190., 798.);
+    #[cfg(feature = "ui-smoke")]
+    let size = match std::env::var("ORIGIN_TEST_WINDOW").as_deref() {
+        Ok("small") => Size::new(940., 580.),
+        Ok("wide") => Size::new(1440., 850.),
+        _ => size,
+    };
     application
         .window(window::Settings {
             icon,
-            size: Size::new(1110., 730.),
+            size,
             min_size: Some(Size::new(940., 580.)),
             position: window::Position::Centered,
             ..Default::default()
@@ -92,6 +114,8 @@ fn main() -> iced::Result {
             let mut app = App {
                 query: String::new(),
                 page: Page::default(),
+                mode: Mode::Scenes,
+                width: size.width,
                 busy: false,
                 demo: std::env::current_exe()
                     .ok()
@@ -163,6 +187,9 @@ fn main() -> iced::Result {
 
 #[derive(Debug, Clone)]
 enum Msg {
+    Width(f32),
+    Focus,
+    Mode(Mode),
     Control(Control),
     ImportProgress(library::Progress),
     Imported(Result<Page, String>),
@@ -207,6 +234,8 @@ enum Msg {
 }
 
 struct App {
+    mode: Mode,
+    width: f32,
     query: String,
     page: Page,
     busy: bool,
@@ -225,9 +254,9 @@ struct App {
 fn style(primary: bool, state: button::Status) -> button::Style {
     let bg = match (primary, state) {
         (_, button::Status::Disabled) => color!(0x232731),
-        (true, button::Status::Hovered) => color!(0xaff5de),
+        (true, button::Status::Hovered) => color!(0xd3c7ff),
         (true, _) => ACCENT,
-        (_, button::Status::Hovered) => color!(0x3b4452),
+        (_, button::Status::Hovered) => color!(0x393d50),
         _ => TILE,
     };
     button::Style {
@@ -274,6 +303,12 @@ fn clock(ms: u64) -> String {
 impl App {
     fn start(&mut self, job: Job) -> Task<Msg> {
         self.busy = true;
+        self.mode = match &job {
+            Job::Browse(q, _) if !q.is_empty() => Mode::Names,
+            Job::Words(_) => Mode::Words,
+            Job::SoundSearch(_) | Job::Locate(..) => Mode::Sounds,
+            _ => Mode::Scenes,
+        };
         self.page.begin(&job, &mut self.query);
         self.message = "Working…".into();
         let (mut tx, rx) = iced_futures::futures::channel::mpsc::channel(8);
@@ -323,6 +358,25 @@ impl App {
                 }
                 return iced::exit();
             }
+            Msg::Width(width) => self.width = width,
+            Msg::Focus if self.viewer.is_none() => {
+                return text_input::focus(text_input::Id::new("query"));
+            }
+            Msg::Focus => {}
+            Msg::Mode(mode) if !self.busy && self.viewer.is_none() => {
+                if self.mode == Mode::Names
+                    && mode != Mode::Names
+                    && matches!(
+                        self.query.as_str(),
+                        "kind:video" | "kind:image" | "kind:audio"
+                    )
+                {
+                    self.query.clear();
+                }
+                self.mode = mode;
+                return text_input::focus(text_input::Id::new("query"));
+            }
+            Msg::Mode(_) => {}
             Msg::Options => self.imports.expanded = !self.imports.expanded,
             Msg::Rescan => {
                 if self.imports.settings.monitor && !self.busy && self.imports.entries.is_empty() {
@@ -546,7 +600,7 @@ impl App {
 
     fn action(&self, label: &str, msg: Msg, primary: bool) -> Element<'static, Msg> {
         button(text(label.to_owned()).size(15))
-            .padding([10, 15])
+            .padding([8, 14])
             .on_press_maybe((!self.busy).then_some(msg))
             .style(move |_, s| style(primary, s))
             .into()
@@ -556,135 +610,10 @@ impl App {
         if let Some(v) = &self.viewer {
             return v.view(self);
         }
-        let mut folders = self.imports.panel();
-        for (path, status) in &self.page.roots {
-            let name = path
-                .file_name()
-                .unwrap_or(path.as_os_str())
-                .to_string_lossy();
-            folders = folders
-                .push(
-                    button(
-                        column![
-                            text(short(&name, 20)).size(15),
-                            text(status).size(13).color(DIM),
-                            text("Refresh").size(13).color(ACCENT)
-                        ]
-                        .spacing(3),
-                    )
-                    .width(Fill)
-                    .padding(12)
-                    .style(|_, s| style(false, s))
-                    .on_press_maybe((!self.busy).then(|| Msg::Add(path.clone()))),
-                )
-                .push(
-                    button(text("Remove from library").size(12))
-                        .style(button::text)
-                        .on_press_maybe(
-                            (!self.busy && self.imports.entries.is_empty())
-                                .then(|| Msg::Forget(path.clone())),
-                        ),
-                );
-        }
-        let side = container(
-            column![
-                row![
-                    image(self.logo.clone()).width(40).height(40),
-                    text("Origin").size(28)
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-                self.action("+   Add folder", Msg::Pick, true),
-                self.action("All media", Msg::All, false),
-                row![
-                    button(text("Video").size(13))
-                        .on_press(Msg::Filter("video"))
-                        .style(button::secondary),
-                    button(text("Image").size(13))
-                        .on_press(Msg::Filter("image"))
-                        .style(button::secondary),
-                    button(text("Audio").size(13))
-                        .on_press(Msg::Filter("audio"))
-                        .style(button::secondary)
-                ]
-                .spacing(5),
-                row![
-                    self.action("Sound AI", Msg::SearchAudio, false),
-                    self.action("Words", Msg::Words, false)
-                ]
-                .spacing(5),
-                self.action("Find sound", Msg::PickSound, false),
-                text("SOURCE FOLDERS").size(12).color(DIM),
-                scrollable(folders).height(Fill),
-                button(
-                    text(if self.imports.expanded {
-                        "Hide options"
-                    } else {
-                        "Import options"
-                    })
-                    .size(14)
-                )
-                .on_press(Msg::Options)
-                .style(button::text)
-            ]
-            .spacing(15),
-        )
-        .width(224)
-        .height(Fill)
-        .padding(20)
-        .style(|_| skin(PANEL));
-        let search = row![
-            text_input("Describe a scene or enter a file name…", &self.query)
-                .on_input(Msg::Query)
-                .on_submit(Msg::Search)
-                .padding(12)
-                .size(16),
-            self.action("AI search", Msg::Search, true),
-            self.action("File name", Msg::Names, false),
-            self.action("Use image", Msg::PickImage, false)
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
-        #[cfg(windows)]
-        let search = search.push(self.action("Paste", Msg::PasteImage, false));
-        let title = if self.page.title.is_empty() {
-            "Your library".to_owned()
-        } else {
-            short(&self.page.title, 52)
-        };
-        let mut header = row![text(title).size(24), horizontal_space()]
-            .align_y(Alignment::Center)
-            .spacing(8);
-        if !self.page.weak.is_empty() {
-            header = header.push(self.action(
-                &format!("Show weak ({})", self.page.weak.len()),
-                Msg::ShowWeak,
-                false,
-            ));
-        }
-        if self.page.offset > 0 {
-            header = header.push(self.action(
-                "Prev",
-                Msg::Browse(self.page.offset.saturating_sub(PAGE)),
-                false,
-            ));
-        }
-        if self.page.count > 0 {
-            header = header.push(
-                text(format!(
-                    "{}–{} of {}",
-                    self.page.offset + 1,
-                    self.page.offset + self.page.cards.len(),
-                    self.page.count
-                ))
-                .color(DIM)
-                .size(14),
-            );
-        }
-        if self.page.offset + PAGE < self.page.count {
-            header = header.push(self.action("Next", Msg::Browse(self.page.offset + PAGE), false));
-        }
-        let mut grid = Column::new().spacing(14);
+        let side = self.sidebar();
+        let search = self.search_bar();
+        let header = self.gallery_header();
+        let mut grid = Column::new().spacing(20);
         if self.page.cards.is_empty() {
             let mut actions = Row::new().spacing(12);
             let (lead, tip) = if let Some(error) = &self.page.error {
@@ -703,7 +632,7 @@ impl App {
                     "Choose All media to browse completed files, or search while the import runs.",
                 )
             } else if self.page.roots.is_empty() {
-                actions = actions.push(self.action("+   Add folder", Msg::Pick, true));
+                actions = actions.push(self.action("Add folder", Msg::Pick, true));
                 if let Some(path) = &self.demo {
                     actions = actions.push(self.action("Load demo", Msg::Add(path.clone()), false));
                 }
@@ -725,7 +654,7 @@ impl App {
                     column![
                         vertical_space().height(48),
                         image(self.logo.clone()).width(72).height(72),
-                        text(lead).size(26),
+                        text(lead).size(26).font(gallery::bold()),
                         text(tip).size(16).color(DIM).align_x(Alignment::Center),
                         actions,
                         vertical_space().height(48)
@@ -737,114 +666,7 @@ impl App {
                 .style(|_| skin(PANEL)),
             );
         }
-        for chunk in self.page.cards.chunks(3) {
-            let mut line = Row::new().spacing(14);
-            for card in chunk {
-                let preview: Element<'_, Msg> = match &card.preview {
-                    Some(h) => image(h.clone())
-                        .width(Fill)
-                        .height(122)
-                        .content_fit(iced::ContentFit::Contain)
-                        .into(),
-                    None => container(
-                        text(if card.kind == "audio" {
-                            "Listen".to_string()
-                        } else {
-                            card.kind.to_uppercase()
-                        })
-                        .size(20)
-                        .color(ACCENT),
-                    )
-                    .center_x(Fill)
-                    .center_y(122)
-                    .into(),
-                };
-                let play = || {
-                    (!self.playing && !self.busy)
-                        .then(|| Msg::Play(card.path.clone(), card.time.unwrap_or_default()))
-                };
-                let inspect = || Msg::Inspect(card.path.clone(), card.time.unwrap_or_default());
-                let preview: Element<'_, Msg> = if card.kind == "audio" || card.kind == "video" {
-                    button(preview)
-                        .width(Fill)
-                        .padding(0)
-                        .on_press_maybe(play())
-                        .style(|_, s| style(false, s))
-                        .into()
-                } else {
-                    button(preview)
-                        .width(Fill)
-                        .padding(0)
-                        .on_press_maybe((!self.busy).then(inspect))
-                        .style(|_, s| style(false, s))
-                        .into()
-                };
-                let name = card.path.file_name().unwrap_or_default().to_string_lossy();
-                let path = library::display_path(&card.path);
-                let folder = card
-                    .path
-                    .parent()
-                    .map(library::display_path)
-                    .unwrap_or_default();
-                let label = card
-                    .time
-                    .map(clock)
-                    .unwrap_or_else(|| card.kind.to_uppercase());
-                let control: Element<'_, Msg> = if card.kind == "video" {
-                    button(text(format!("Play  {label}")).size(13))
-                        .padding([5, 2])
-                        .on_press_maybe(play())
-                        .style(button::text)
-                        .into()
-                } else {
-                    text(label).size(13).color(ACCENT).into()
-                };
-                let mut info = column![
-                    preview,
-                    button(text(short(&name, 26)).size(15))
-                        .padding(0)
-                        .on_press_maybe((!self.busy).then(inspect))
-                        .style(button::text),
-                    iced::widget::tooltip(
-                        text(short(
-                            folder.rsplit(['/', '\\']).next().unwrap_or_default(),
-                            28
-                        ))
-                        .size(13)
-                        .color(DIM),
-                        container(text(folder).size(13))
-                            .padding(8)
-                            .style(|_| skin(TILE)),
-                        iced::widget::tooltip::Position::Top,
-                    ),
-                    row![
-                        control,
-                        horizontal_space(),
-                        button(text("Copy").size(13))
-                            .on_press(Msg::Copy(path))
-                            .style(button::text),
-                        button(text("Show").size(13))
-                            .on_press(Msg::Show(card.path.clone()))
-                            .style(button::text)
-                    ]
-                    .align_y(Alignment::Center)
-                ]
-                .spacing(7);
-                if !card.detail.is_empty() {
-                    info = info.push(text(&card.detail).size(13).color(DIM));
-                }
-                line = line.push(
-                    container(info)
-                        .width(Fill)
-                        .padding(10)
-                        .style(|_| skin(PANEL)),
-                );
-            }
-            for _ in chunk.len()..3 {
-                line = line.push(horizontal_space());
-            }
-            grid = grid.push(line);
-        }
+        grid = self.results(grid);
         let mut status = Column::new().spacing(5);
         if let Some(progress) = &self.imports.progress {
             status = status.push(text(&progress.label).size(14).color(ACCENT));
@@ -860,17 +682,23 @@ impl App {
             status,
             header,
             scrollable(grid)
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new().width(6).scroller_width(6)
+                ))
                 .id(scrollable::Id::new("gallery"))
                 .width(Fill)
                 .height(Fill),
-            text(short(&self.message, 120))
+            text(short(&self.message, 106))
                 .size(14)
                 .color(if self.busy { ACCENT } else { DIM })
         ]
-        .spacing(16);
+        .spacing(12);
         container(row![
             side,
-            container(content).width(Fill).height(Fill).padding(24)
+            container(content)
+                .width(Fill)
+                .height(Fill)
+                .padding([20, 24])
         ])
         .width(Fill)
         .height(Fill)
@@ -891,12 +719,15 @@ mod tests {
         ] {
             let mut app = App {
                 query: "cat".into(),
+                mode: Mode::Scenes,
+                width: 1190.,
                 page: Page {
                     roots: vec![("demo".into(), "online".into())],
                     cards: vec![library::Card {
                         path: "old.mp4".into(),
                         kind: "video".into(),
                         time: Some(18701),
+                        duration: None,
                         preview: None,
                         detail: String::new(),
                     }],

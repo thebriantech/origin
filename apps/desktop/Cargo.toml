@@ -18,6 +18,7 @@ tempfile = "3"
 [dependencies]
 anyhow.workspace = true
 dirs = "6"
+tiny-skia = { version = "0.11.4", default-features = false, features = ["std"] }
 origin-vision = { path = "../../crates/origin-vision" }
 origin-index = { path = "../../crates/origin-index" }
 origin-media = { path = "../../crates/origin-media" }

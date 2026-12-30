@@ -37,6 +37,7 @@ pub enum Job {
 pub struct Card {
     pub path: PathBuf,
     pub time: Option<u64>,
+    pub duration: Option<String>,
     pub preview: Option<Handle>,
     pub kind: String,
     pub detail: String,
@@ -116,13 +117,13 @@ pub(crate) fn waveform(wave: &[u8]) -> Option<Handle> {
     if wave.is_empty() {
         return None;
     }
-    let mut img = image::RgbImage::from_pixel(wave.len() as u32 * 4, 144, image::Rgb([34, 38, 47]));
+    let mut img = image::RgbImage::from_pixel(wave.len() as u32 * 4, 144, image::Rgb([28, 30, 39]));
     let peak = u32::from(*wave.iter().max()?).max(1);
     for (i, v) in wave.iter().enumerate() {
         let h = (u32::from(*v) * 66 / peak).max(1);
         for y in 72 - h..72 + h {
             for x in 0..3 {
-                img.put_pixel(i as u32 * 4 + x, y, image::Rgb([119, 225, 196]));
+                img.put_pixel(i as u32 * 4 + x, y, image::Rgb([188, 169, 255]));
             }
         }
     }
@@ -254,6 +255,7 @@ pub fn run(
                 };
                 page.cards.push(Card {
                     path: h.path,
+                    duration: None,
                     time: (h.kind != "image").then_some(h.at_ms),
                     kind: h.kind,
                     preview,
@@ -307,6 +309,7 @@ pub fn run(
                 page.cards.push(Card {
                     path: hit.path,
                     kind: if video { "video" } else { "audio" }.into(),
+                    duration: None,
                     time: Some(hit.at_ms),
                     detail: if let Some(s) = hit.correlation {
                         let copies = if hit.locations > 1 {
@@ -353,6 +356,7 @@ pub fn run(
                 } else {
                     "audio".into()
                 },
+                duration: None,
                 time: Some(hit.at_ms),
                 detail: format!("Correlation {:.3}   ·   Check by ear", hit.score),
             });
@@ -422,6 +426,7 @@ pub fn run(
                     path: hit.path,
                     preview,
                     kind: kind.into(),
+                    duration: None,
                     time: hit.at_ms,
                     detail: format!("Similarity {:.3}{review}{tag}", hit.score),
                 });
@@ -613,16 +618,17 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
         if let Some(h) = meta["video"]["height"].as_u64() {
             info.push(format!("{}×{h}", meta["video"]["width"]));
         }
-        if let Some(ms) = meta["duration_ms"].as_u64() {
-            info.push(if ms < 1000 {
+        let duration = meta["duration_ms"].as_u64().map(|ms| {
+            if ms < 1000 {
                 format!("{ms} ms")
             } else {
                 format!("{}:{:02}", ms / 60000, ms / 1000 % 60)
-            });
-        }
+            }
+        });
         let mut card = Card {
             path,
             time: None,
+            duration,
             preview: None,
             kind,
             detail: info.join(" · "),

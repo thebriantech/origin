@@ -2936,6 +2936,7 @@ dependencies = [
  "origin-vision",
  "rfd",
  "tempfile",
+ "tiny-skia",
  "windows-sys 0.61.2",
 ]
 
