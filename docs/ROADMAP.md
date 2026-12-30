@@ -51,7 +51,7 @@ Development builds stay on dev. The first public release depends on the exit che
 | Library | [Background queue](DESKTOP.md), incremental scans, pause, resume, cancel, automatic rescan, offline source checks, first-frame previews, metadata filters and removal from the catalog | Disk-full recovery, sustained multi-terabyte use, removable drives and mounted NAS across reconnects |
 | Retrieval | [Photo and video search](VISION.md), local refinement, [sound by example or text](SOUND.md), waveform previews, duplicate sound grouping | Hard negatives, edited crops, long clips, precision and recall on a frozen corpus |
 | Agent | [Read-only MCP tools](MCP.md) for catalog, previews, timelines and ranked search | Additional clients and cross-platform parity |
-| Desktop | [Windows test build](DESKTOP.md), bitmap paste, image viewer, timeline seek and external FFplay previews | [Platform checks](COMPATIBILITY.md), physical audio, GPU and iGPU runtimes, signing and distribution |
+| Desktop | [Windows test build](DESKTOP.md), bitmap paste, image viewer, timeline seek and full in-app video and audio playback | [Platform checks](COMPATIBILITY.md), physical audio, GPU and iGPU runtimes, signing and distribution |
 | Language | Optional OCR and speech with timestamps, literal matching and multilingual text vectors | Mixed-language recordings, noisy speech, caption sampling and retrieval quality across languages |
 
 Models and personal media stay outside Git. Later work may include clip alignment, reuse detection, edit lists and direct NAS connectors. Mounted folders already use the local filesystem path.

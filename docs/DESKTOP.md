@@ -12,7 +12,7 @@ Use the sun or moon beside Origin or in the inspector to switch between dark and
 2. Keep browsing with **All media** or search committed results during imports. Origin reads and hashes new files, samples video scenes and embeds photos and frames on a background thread. During discovery the app shows the number of files found. The progress bar then counts completed files separately for metadata, first-frame previews, early image and poster search, video sampling and scene indexing, including cached and failed files. A single long video may take much longer than a photo. The circular arrow beside a source rescans that folder. Use separate, non-overlapping folders.
 3. Select **Scenes**, enter an English or Vietnamese description and press Enter or **Search**. The selected mode controls both actions. Choose **File name** for a literal substring in the relative path, including sound files. On Windows, press **Ctrl+V** or click the clipboard icon to search a copied bitmap. The temporary query file is removed after the search. **Use image** accepts a saved screenshot or crop and checks the top visual candidates against the originals. See [visual matching](VISION.md).
 4. **Find sound** asks for a WAV, FLAC or MP3 reference (20 ms to 10 s), then one recording or video. It scans the first audio track and displays at most one candidate above a correlation threshold of 0.35. It works without indexing that file. Speech and background sounds can cause misses and false matches. See [the experiment](SOUND.md#overlapping-soundtrack-experiment).
-5. Click a video thumbnail or waveform to play up to ten seconds in FFplay, beginning 400 ms before the result if possible. Press Q in the player to stop. Hover over the folder name to read the full directory. The overlapping squares copy the full source path. The folder icon reveals the file in the system file manager. **All media** returns to browsing. Click a result filename or a photo thumbnail to inspect a larger preview. Drag the timeline to seek and release to decode a frame or waveform. **Back** returns to the same results.
+5. Click a video thumbnail or waveform to play the entire file inside Origin. **All media** and filename searches start at zero. Time-based results start at the match. Click a filename to inspect a still frame or waveform before playing. Click a photo for a larger view. **Back** returns to the same results. Hover over the folder name to see the full directory. The overlapping squares copy the source path and the folder icon reveals the file.
 
 ### Search and navigation
 
@@ -22,11 +22,17 @@ The gallery adapts from two to six columns. In the browser the play badge shows 
 
 ### Video skimming
 
-Rest the pointer on a video thumbnail to cycle silently through up to 12 cached scene images. Move horizontally across it to choose a frame. The Preview badge shows the actual time. Click to audition that position or move off the thumbnail to restore the original match. Clicking the filename still opens the match. Skimming uses the local catalog only. Videos without cached scene JPEGs keep their normal thumbnail.
+Rest the pointer on a video thumbnail to cycle silently through up to 12 cached scene images. Move horizontally across it to choose a frame. The Preview badge shows the actual time. Moving the pointer leaves the playback start unchanged. Use the viewer timeline to choose a different start. Skimming uses the local catalog only. Videos without cached scene JPEGs keep their normal thumbnail.
 
 ### File details
 
 Open a result by filename to see its format, size, dimensions, duration, codecs, rotation and full location when available. **Saved in library** describes the indexed snapshot, which may differ from an edited original until you refresh the folder. **Source file** is used for files outside the catalog. **Hide details** gives the preview more space. **File details** restores the panel. The viewer reuses the media probe while you seek. Close and reopen it after replacing a file.
+
+### Playback
+
+Use **Play**, **Pause**, the volume slider, **Mute** and **Fullscreen**. At the end, **Replay** starts from zero. **Space** toggles playback, **Left** and **Right** seek five seconds, **M** toggles sound and **F** toggles fullscreen. **Esc** exits fullscreen first and then closes the viewer. Closing the viewer stops playback. A waveform represents an excerpt even when playback continues through the entire file.
+
+Origin uses libmpv with software decoding. It renders video at up to 1280 × 720, preserving aspect ratio, and keeps only the latest frame for display. The original is unchanged. If the runtime fails, choose **Open in system player** to open the original using its file association.
 
 ### Timeline
 
@@ -56,11 +62,11 @@ The catalog lives in `%LOCALAPPDATA%\Origin\desktop.sqlite3`, separate from the 
 
 ## Build for local testing
 
-Use a Windows Rust toolchain, a C compiler, and FFmpeg with ffprobe and ffplay in PATH. Follow [vision setup](VISION.md) for the pinned SigLIP 2 files and ONNX Runtime 1.23.2 CPU package. From the repository root in PowerShell 7, run the following.
+Use a Windows Rust toolchain, a C compiler, and FFmpeg with ffprobe in PATH. Get a trusted Windows x64 libmpv build from the [mpv installation page](https://mpv.io/installation/). The mpv-dev archive contains libmpv-2.dll. Follow [vision setup](VISION.md) for the pinned SigLIP 2 files and ONNX Runtime 1.23.2 CPU package. From the repository root in PowerShell 7, run the following.
 
 ```powershell
 $runtime = python -c "from pathlib import Path; import onnxruntime as ort; print(Path(ort.__file__).parent / 'capi')"
-./scripts/windows-mvp.ps1 -Destination ./smoke/Origin -Runtime $runtime -Model ./models/siglip2
+./scripts/windows-mvp.ps1 -Destination ./smoke/Origin -Runtime $runtime -Model ./models/siglip2 -MpvLibrary C:\tools\mpv\libmpv-2.dll
 ./smoke/Origin/Origin.exe
 ```
 
@@ -68,7 +74,9 @@ For all search modes, add `-Clap ./models/clap -Language ./models/multilingual -
 
 The script needs a fresh destination. It copies binaries and model data locally. It does not include user data, sample media or a database. Keep the folder together. This is an unsigned developer build. Distribution, third-party license review, installer and update handling remain release work.
 
-For development, `cargo run --locked -p origin-desktop` also works with the CLI model and runtime environment variables. To exercise the renderer with a separate test catalog, enable the optional feature below. Use a new snapshot file on each run. Set `ORIGIN_TEST_WINDOW=small` or `wide` to exercise the 940×580 or 1440×850 layout in this test build. For video QA, set `ORIGIN_TEST_HOVER=1` on a results page whose first video has multiple cached scenes, or use `ORIGIN_TEST_INSPECT=1` to open the first result. In the inspector, add `ORIGIN_TEST_SCRUB=1` for a drag preview or `ORIGIN_TEST_JUMP=1` for a seek to one third of the duration. The test build closes after saving the first completed job. It also accepts `ORIGIN_TEST_TEXT`, `ORIGIN_TEST_IMAGE` or a pair of `ORIGIN_TEST_SOUND` and `ORIGIN_TEST_TRACK` in place of the folder.
+For embedded playback, set `ORIGIN_MPV_LIBRARY` to an absolute library path or install the runtime beside the executable on Windows, as `libmpv.so.2` on Linux or `libmpv.2.dylib` on macOS. Run `cargo test -p origin-player -- --ignored` with FFmpeg and libmpv to check pause, seek, replay and audio without speaker output.
+
+For development, `cargo run --locked -p origin-desktop` also works with the CLI model and runtime environment variables. To exercise the renderer with a separate test catalog, enable the optional feature below. Use a new snapshot file on each run. Set `ORIGIN_TEST_WINDOW=small` or `wide` to exercise the 940×580 or 1440×850 layout in this test build. For video QA, set `ORIGIN_TEST_HOVER=1` on a results page whose first video has multiple cached scenes, or use `ORIGIN_TEST_INSPECT=1` to open the first result. In the inspector, add `ORIGIN_TEST_SCRUB=1` for a drag preview or `ORIGIN_TEST_JUMP=1` for a seek to one third of the duration. Alternatively use `ORIGIN_TEST_PLAY=11200` to capture the first video after 11.2 seconds of media time. Choose a longer file for this check or set `ORIGIN_TEST_PLAY=end` to capture the Replay state. The ui-smoke build uses a silent audio output. The test build closes after saving the first completed job. It also accepts `ORIGIN_TEST_TEXT`, `ORIGIN_TEST_IMAGE` or a pair of `ORIGIN_TEST_SOUND` and `ORIGIN_TEST_TRACK` in place of the folder.
 
 ```powershell
 $env:ORIGIN_DESKTOP_DB = "$PWD/smoke/desktop-test.db"

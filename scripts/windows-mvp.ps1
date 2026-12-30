@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Destination,
     [Parameter(Mandatory)][string]$Model,
     [Parameter(Mandatory)][string]$Runtime,
+    [string]$MpvLibrary = $env:ORIGIN_MPV_LIBRARY,
     [string]$Clap,
     [string]$Language,
     [string]$Whisper,
@@ -15,11 +16,12 @@ $PSNativeCommandUseErrorActionPreference = $true
 $repo = Split-Path -Parent $PSScriptRoot
 $dst = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 if (Test-Path -LiteralPath $dst) { throw "Choose a new folder for the test build." }
+if (!$MpvLibrary) { throw "Specify -MpvLibrary with the path to a trusted x64 libmpv-2.dll." }
 $files = [ordered]@{
     'origin-cli.exe' = Join-Path $repo 'target/release/origin.exe'
     'Origin.exe' = Join-Path $repo 'target/release/origin-desktop.exe'
     'ffmpeg.exe' = (Get-Command ffmpeg.exe -CommandType Application | Select-Object -First 1).Source
-    'ffplay.exe' = (Get-Command ffplay.exe -CommandType Application | Select-Object -First 1).Source
+    'libmpv-2.dll' = $MpvLibrary
     'ffprobe.exe' = (Get-Command ffprobe.exe -CommandType Application | Select-Object -First 1).Source
     'ORT-LICENSE' = Join-Path $Runtime '../LICENSE'
     'ORT-ThirdPartyNotices.txt' = Join-Path $Runtime '../ThirdPartyNotices.txt'
