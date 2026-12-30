@@ -43,12 +43,19 @@ fn trim(db: &Connection, mut bytes: u64, budget: u64) -> Result<u64> {
     Ok(bytes)
 }
 
-fn decode(db: &Connection, path: &Path, mode: Mode, budget: u64) -> Result<(u64, u64, u64)> {
+fn decode(
+    db: &Connection,
+    path: &Path,
+    mode: Mode,
+    budget: u64,
+    stop: &crate::Stop,
+) -> Result<(u64, u64, u64)> {
     db.execute("DELETE FROM staging", [])?;
     let mut count = 0;
     let mut bytes = 0;
     let mut insert = db.prepare("INSERT INTO staging VALUES(?1,?2,?3,?4)")?;
     let decoded = sampling::sample(path, mode, |sample| {
+        stop.check()?;
         // Bound the temporary set too. When the cache is full, retain the
         // newest previews from this clip instead of buffering a whole movie.
         let len = sample.jpeg.len() as u64;
@@ -111,6 +118,24 @@ pub fn run_selected(
     root: &Path,
     catalog: &Path,
     options: Options,
+    failure: impl FnMut(&Path, &anyhow::Error),
+    progress: impl FnMut(usize, usize),
+) -> Result<Summary> {
+    run_until(
+        root,
+        catalog,
+        options,
+        &crate::Stop::default(),
+        failure,
+        progress,
+    )
+}
+
+pub fn run_until(
+    root: &Path,
+    catalog: &Path,
+    options: Options,
+    stop: &crate::Stop,
     mut failure: impl FnMut(&Path, &anyhow::Error),
     mut progress: impl FnMut(usize, usize),
 ) -> Result<Summary> {
@@ -168,6 +193,7 @@ pub fn run_selected(
     let mut cursor = 0;
     loop {
         progress(stats.sampled + stats.skipped + stats.failed, videos);
+        stop.check()?;
         let next = db
             .prepare_cached(
                 "SELECT a.id,a.relative_path,a.sha256,a.bytes,a.modified_ns,
@@ -205,10 +231,11 @@ pub fn run_selected(
             if !refresh && video.current {
                 return Ok(None);
             }
-            let set = decode(db, &path, mode, budget)?;
+            let set = decode(db, &path, mode, budget, stop)?;
             unchanged()?;
             Ok(Some(set))
         })();
+        stop.check()?;
         let (decoded, selected, added) = match result {
             Ok(Some(set)) => set,
             Ok(None) => {

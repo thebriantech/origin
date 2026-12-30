@@ -43,7 +43,24 @@ struct Completed {
     metadata: String,
 }
 
-fn process(job: &Job) -> Result<Completed> {
+/// Cooperative interruption leaves committed units intact and unfinished units retryable.
+#[derive(Default, Debug, Clone)]
+pub struct Stop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Stop {
+    pub fn request(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+    pub fn check(&self) -> Result<()> {
+        ensure!(
+            !self.0.load(std::sync::atomic::Ordering::Acquire),
+            "indexing interrupted"
+        );
+        Ok(())
+    }
+}
+
+fn process(job: &Job, stop: &Stop) -> Result<Completed> {
     let check = || -> Result<()> {
         let (n, m) = stamp(&job.file)?;
         ensure!(
@@ -59,6 +76,7 @@ fn process(job: &Job) -> Result<Completed> {
     let mut hash = Sha256::new();
     let mut total = 0;
     loop {
+        stop.check()?;
         let read = file.read(&mut buffer)?;
         if read == 0 {
             break;
@@ -111,6 +129,17 @@ pub fn index(
     catalog: &Path,
     workers: usize,
     verify: bool,
+    report: impl FnMut(&Progress),
+) -> Result<Progress> {
+    index_until(root, catalog, workers, verify, &Stop::default(), report)
+}
+
+pub fn index_until(
+    root: &Path,
+    catalog: &Path,
+    workers: usize,
+    verify: bool,
+    stop: &Stop,
     mut report: impl FnMut(&Progress),
 ) -> Result<Progress> {
     ensure!(
@@ -124,7 +153,7 @@ pub fn index(
     let key = identity(&root)?;
     let mut writer = Writer::open(catalog)?;
     let mut stats = Progress::default();
-    let id = writer.discover(&root, &key, verify, &mut stats, &mut report)?;
+    let id = writer.discover(&root, &key, verify, &mut stats, &mut report, stop)?;
     stats.discovery_complete = true;
     report(&stats);
     if stats.skipped == stats.discovered {
@@ -138,6 +167,7 @@ pub fn index(
     // Fetch only the next row. The cursor excludes active jobs, which stay
     // pending on disk until checkpointed. No DB transaction spans media I/O.
     let mut dispatch = |sender: &std::sync::mpsc::SyncSender<Job>| -> Result<bool> {
+        stop.check()?;
         let job = next
             .query_row(params![id, cursor], |r| {
                 Ok(Job {
@@ -169,7 +199,7 @@ pub fn index(
             let done = done.clone();
             scope.spawn(move || {
                 for job in receive {
-                    let result = process(&job);
+                    let result = process(&job, stop);
                     if done.send((slot, job, result)).is_err() {
                         break;
                     }
@@ -179,6 +209,7 @@ pub fn index(
         drop(done);
         for (slot, job, result) in results {
             ensure!(identity(&root)? == key, "source changed during indexing");
+            stop.check()?;
             checkpoint(&writer.db, &job, result, &mut stats)?;
             report(&stats);
             if let Some(sender) = senders[slot].take()

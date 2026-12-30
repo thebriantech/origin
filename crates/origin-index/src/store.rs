@@ -103,6 +103,7 @@ impl Writer {
         verify: bool,
         stats: &mut Progress,
         report: &mut impl FnMut(&Progress),
+        stop: &crate::Stop,
     ) -> Result<i64> {
         let tx = self.db.transaction()?;
         // Never count the same path twice when someone indexes a subtree
@@ -146,6 +147,7 @@ impl Writer {
             )?;
             let mut seen = tx.prepare("INSERT INTO seen VALUES(?1)")?;
             for item in WalkDir::new(root).follow_links(false) {
+                stop.check()?;
                 let entry = item?;
                 if !entry.file_type().is_file() || origin_media::kind(entry.path()).is_none() {
                     continue;

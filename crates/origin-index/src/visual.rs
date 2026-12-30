@@ -56,6 +56,7 @@ impl Asset {
         model: &str,
         encode: &mut impl FnMut(Input) -> Result<Vec<f32>>,
         stats: &mut Summary,
+        stop: &crate::Stop,
     ) -> Result<()> {
         if self.video && self.policy.is_none() {
             stats.unsampled_videos += 1;
@@ -92,6 +93,7 @@ impl Asset {
         let mut preview = db.prepare_cached("SELECT jpeg FROM samples WHERE id=?1")?;
         let mut missing = 0usize;
         while let Some(row) = rows.next()? {
+            stop.check()?;
             let id = row.get(0)?;
             if cached(id)? {
                 continue;
@@ -116,6 +118,7 @@ impl Asset {
             "SELECT s.id FROM samples s WHERE s.asset_id=?1 AND s.pts_us=?2 AND s.dhash=?3 AND s.jpeg IS NULL
              AND NOT EXISTS(SELECT 1 FROM visual_vectors WHERE model=?4 AND asset_id=?1 AND ifnull(sample_id,0)=s.id)")?;
         sampling::sample(&self.path, mode, |frame| {
+            stop.check()?;
             let id = lookup
                 .query_row(
                     params![
@@ -156,6 +159,26 @@ pub fn embed(
 pub fn embed_with_progress(
     catalog: &Path,
     model: &str,
+    encode: impl FnMut(Input) -> Result<Vec<f32>>,
+    failure: impl FnMut(&Path, &anyhow::Error),
+    progress: impl FnMut(usize, usize),
+) -> Result<Summary> {
+    embed_until(
+        catalog,
+        model,
+        None,
+        &crate::Stop::default(),
+        encode,
+        failure,
+        progress,
+    )
+}
+
+pub fn embed_until(
+    catalog: &Path,
+    model: &str,
+    root: Option<&Path>,
+    stop: &crate::Stop,
     mut encode: impl FnMut(Input) -> Result<Vec<f32>>,
     mut failure: impl FnMut(&Path, &anyhow::Error),
     mut progress: impl FnMut(usize, usize),
@@ -164,10 +187,20 @@ pub fn embed_with_progress(
     let writer = Writer::open(catalog)?;
     let db = &writer.db;
     let mut stats = Summary::default();
+    let root_id: Option<i64> = root
+        .map(|path| -> Result<i64> {
+            let path = path.canonicalize()?;
+            Ok(db.query_row(
+                "SELECT id FROM roots WHERE path=?1 AND identity=?2",
+                params![path.to_str(), identity(&path)?],
+                |r| r.get(0),
+            )?)
+        })
+        .transpose()?;
     let total = db.query_row(
-        "SELECT count(*) FROM assets WHERE state='ready'
+        "SELECT count(*) FROM assets WHERE state='ready' AND (?1 IS NULL OR root_id=?1)
         AND json_extract(metadata,'$.kind') IN ('image','video')",
-        [],
+        [root_id],
         |r| r.get(0),
     )?;
     let mut done = 0;
@@ -176,11 +209,11 @@ pub fn embed_with_progress(
         "SELECT a.id,r.path,r.identity,a.relative_path,a.bytes,a.modified_ns,a.sha256,
                 json_extract(a.metadata,'$.kind')='video',s.policy
          FROM assets a JOIN roots r ON r.id=a.root_id LEFT JOIN sample_runs s ON s.asset_id=a.id AND s.digest=a.sha256
-         WHERE a.state='ready' AND a.id>?1 AND json_extract(a.metadata,'$.kind') IN ('image','video')
+         WHERE a.state='ready' AND a.id>?1 AND (?2 IS NULL OR a.root_id=?2) AND json_extract(a.metadata,'$.kind') IN ('image','video')
          ORDER BY a.id LIMIT 1")?;
     let mut cursor = 0;
     while let Some(asset) = next
-        .query_row([cursor], |r| {
+        .query_row(params![cursor, root_id], |r| {
             let root = PathBuf::from(r.get::<_, String>(1)?);
             Ok(Asset {
                 id: r.get(0)?,
@@ -196,8 +229,10 @@ pub fn embed_with_progress(
         })
         .optional()?
     {
+        stop.check()?;
         cursor = asset.id;
-        if let Err(e) = asset.process(db, model, &mut encode, &mut stats) {
+        if let Err(e) = asset.process(db, model, &mut encode, &mut stats, stop) {
+            stop.check()?;
             if e.is::<rusqlite::Error>() {
                 return Err(e);
             }
