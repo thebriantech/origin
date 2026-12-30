@@ -47,7 +47,7 @@ Store the source type (`image`, `video`, `audio`) separately from the search cha
 | Find a still by description or crop | Visual embeddings for photos and reference images | Open the source and highlight the matching crop when verified |
 | Find sound by description or example | Compare text or audio against sound embeddings from the same model | Audition the file or jump to the matching interval in a recording or video |
 | Describe a scene | Text and image encoders from the same SigLIP2 checkpoint | Merge nearby frames and diversify across shots |
-| Find a source from a screenshot | Image embedding plus a perceptual fingerprint baseline | Decode adjacent frames, verify SIFT correspondences with RANSAC and show the matched region |
+| Find a source from a screenshot | Image embedding plus a perceptual fingerprint baseline | Decode nearby frames and align RGB patches at multiple scales. Compare with SIFT and RANSAC for more complex geometry |
 | Find exact text | Filename and later transcript/OCR via FTS5 | Check the original text, retain diacritics and show the excerpt |
 | Find a line in another language | Multilingual text embeddings of timed speech and OCR segments | Show the original words, language and interval |
 

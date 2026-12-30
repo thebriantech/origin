@@ -47,6 +47,30 @@ origin search --image "/path/to/crop.png" --db demo.db --limit 3
 - Search reads the last indexed state, including disconnected drives. Rerun `index` after edits, then `sample` and `embed`. Use `index --verify` if size and modification time might be unchanged. Only ready assets with a matching digest and model revision participate.
 - Results are JSON lines ordered by cosine similarity. Each has `asset_id`, `root_id`, absolute `path`, `score` and, for video, `sample_id`, `pts_us` and rounded `at_ms`. Stills have null timing fields. Use `thumbnail` with a cached sample or `frame` with the original video. The limit is 1–100 sources, default 5. Only the strongest frame per video is returned. The score has no calibrated probability interpretation.
 
+## Refine an image match
+
+```sh
+origin search --db demo.db --image crop.png --refine --limit 3
+```
+
+The default search reads stored vectors. With `--refine`, Origin also reads up to six original files, even with `--limit 1`, so a competing match can be detected. The display limit applies after reranking. No catalog migration or re-embedding is needed. Text search cannot use this flag.
+
+For video the decoder seeks up to eight seconds before the best sample and stops up to eight seconds after it. The matcher sees frames at least 99 ms apart, preserving actual playback timestamps. An indexed scene outside this window or a source ranked seventh or lower can still be missed. High-resolution clips, long keyframe intervals and network mounts add latency.
+
+The Rust matcher searches translations and uniform scale at a fixed aspect ratio. It compares RGB patch means at 6 × 6 and then 24 × 24 resolution. These are experimental thresholds. At least three quadrants of the query need local detail. A match requires mean clipped error at most 15 and at least 75% of cells within 20 RGB intensity levels on average. Supported matches sort by ascending error, with other candidates in their initial order. The original cosine `score` remains unchanged. Do not re-sort the results by that field.
+
+| refinement.status | Interpretation |
+|---|---|
+| `refined` | The local patch check found support. This is a candidate, without a provenance guarantee. |
+| `ambiguous` | Multiple supported files are within one error unit of the best, or supported frames within 0.5 error units span more than 500 ms. Compare versions or inspect the surrounding shot. |
+| `inconclusive` | The query lacks detail or the pixel check has insufficient support. The original timing remains. |
+| `unavailable` | An original was offline, changed, or could not be decoded. The catalog result remains available. |
+| `not_checked` | The hit was outside the shortlist. |
+
+`refinement.initial_rank`, `initial_sample_id` and `initial_pts_us` preserve the original match. When the time changes, `sample_id` becomes null to avoid presenting the wrong thumbnail. Use the returned `at_ms` with `frame`. An ambiguous timestamp is one representative location. Evidence includes the normalized source region [left, top, width, height], error, fraction of matching cells and a time ambiguity flag. For inconclusive hits this region is only a hypothesis.
+
+Test with `cargo test --locked -p origin-cli --test refine` and the model check below. The former uses a known VFR frame, a misleading candidate order, duplicate stills, blank input, changed media and simulated disconnection. The latter checks a repeated shot on a real encoder. Arbitrary rotation, perspective, strong color grading and heavy overlays remain open experiments. The negative-query gate in [EVALUATION.md](EVALUATION.md) still applies before showing a verified badge.
+
 ## Baseline and tradeoffs
 
 The optional pack uses [SigLIP 2 Base](https://huggingface.co/google/siglip2-base-patch16-224) with [quantized ONNX encoders](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/tree/dedd1e35000301332db9d8d769b3c0f9d5af72ad) and two CPU inference threads. It applies image orientation, triangle resize to 224 × 224 and RGB normalization to [−1, 1] in NCHW order. The pinned tokenizer receives trimmed lowercased text directly, appends EOS and right-pads to 64 tokens. Longer queries fail. There is no translation, OCR or speech recognition.

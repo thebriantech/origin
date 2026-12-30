@@ -37,6 +37,8 @@ Open `preview.png`. The clock in the frame should read **1.200**. The clip start
 | `probe <file>` | JSON metadata including codecs, dimensions, rotation and timing where available. |
 | `frame <video> --at-ms <ms> --output <new.png>` | A PNG preview up to 320 × 320 and the presentation time of the first frame at or after the requested offset. |
 
+Use [`search --image crop.png --refine`](docs/VISION.md#refine-an-image-match) to compare a crop against the first six sources and look for a closer frame. This mode opens the original files. The default search remains available with disconnected drives.
+
 Both `scan` and `index` consider JPEG, PNG, WebP, MP4, MOV, WAV, FLAC and MP3. Use `scan` for a one-time inspection. Its `source_id` is the absolute local path. The persistent catalog assigns an integer `asset_id` per location. Keep catalog files and paths private.
 
 ## Index a folder
