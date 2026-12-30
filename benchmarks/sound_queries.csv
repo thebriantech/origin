@@ -1,0 +1,31 @@
+prefix,vi,en
+impact-sounds/footstep_carpet,tiếng bước chân trên thảm,footsteps on a carpet
+impact-sounds/footstep_concrete,tiếng bước chân trên nền bê tông,footsteps on concrete
+impact-sounds/footstep_grass,tiếng bước chân trên cỏ,footsteps on grass
+impact-sounds/footstep_snow,tiếng bước chân trên tuyết,footsteps crunching in snow
+impact-sounds/footstep_wood,tiếng bước chân trên sàn gỗ,footsteps on a wooden floor
+impact-sounds/impactBell,tiếng chuông lớn vang lên,a large bell ringing
+impact-sounds/impactGlass,tiếng gõ vào thủy tinh,glass being struck
+impact-sounds/impactMetal,tiếng kim loại va vào nhau,metal objects clanging together
+impact-sounds/impactPunch,tiếng đấm mạnh,a punch landing
+impact-sounds/impactWood,tiếng gõ vào gỗ,knocking on wood
+interface-sounds/click,tiếng nhấp chuột,a mouse click
+interface-sounds/error,âm báo lỗi trên máy tính,a computer error alert
+interface-sounds/glitch,âm thanh điện tử bị nhiễu,a digital glitch sound
+interface-sounds/switch,tiếng bật công tắc,a switch flipping
+interface-sounds/confirmation,âm báo xác nhận thao tác,a confirmation chime
+rpg-audio/bookFlip,tiếng lật trang sách,pages of a book turning
+rpg-audio/cloth,tiếng vải sột soạt,fabric rustling
+rpg-audio/creak,tiếng kẽo kẹt,a creaking sound
+rpg-audio/doorClose,tiếng đóng cửa,a door closing
+rpg-audio/doorOpen,tiếng mở cửa,a door opening
+rpg-audio/handleCoins,tiếng đồng xu leng keng,coins jingling
+rpg-audio/knifeSlice,tiếng dao cắt,a knife slicing
+rpg-audio/metalPot,tiếng nồi kim loại va chạm,metal pots clattering
+sci-fi-sounds/computerNoise,tiếng ồn của máy tính,computer noise
+sci-fi-sounds/engineCircular,tiếng động cơ quay,a spinning engine
+sci-fi-sounds/explosionCrunch,tiếng nổ lớn,a loud explosion
+sci-fi-sounds/forceField,âm thanh lá chắn năng lượng,a science fiction force field
+sci-fi-sounds/laser,tiếng súng laser,a laser gun firing
+sci-fi-sounds/spaceEngine,tiếng động cơ tàu vũ trụ,a spaceship engine
+sci-fi-sounds/thrusterFire,tiếng động cơ đẩy khởi động,a rocket thruster firing
