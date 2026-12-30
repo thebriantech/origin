@@ -16,6 +16,7 @@ pub(super) enum Icon {
     Remove,
     Copy,
     Search,
+    #[cfg(windows)]
     Paste,
     Scene,
     Words,
@@ -86,6 +87,7 @@ impl Icon {
                 path.push_circle(10., 10., 7.);
                 &[&[15, 15, 21, 21]]
             }
+            #[cfg(windows)]
             Paste => &[
                 &[8, 5, 4, 5, 4, 21, 20, 21, 20, 5, 16, 5],
                 &[8, 3, 16, 3, 16, 7, 8, 7, 8, 3],
