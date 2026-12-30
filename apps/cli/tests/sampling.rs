@@ -84,7 +84,7 @@ fn catalog_selection_is_incremental_bounded_and_invalidated_on_change() {
             .sum::<u64>(),
         changed.cache_bytes
     );
-    assert!(rows().iter().all(|r| r["policy"] == "adaptive-v1"));
+    assert!(rows().iter().all(|r| r["policy"] == "adaptive-v2"));
     let fixed = sample(Mode::Adaptive, 1_000_000, true);
     assert_eq!(fixed.sampled, 2);
     let ready = rows();

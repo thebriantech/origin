@@ -111,7 +111,9 @@ impl Selector {
             let elapsed = time - self.last;
             let bits = (hash ^ kept.hash).count_ones();
             let cut = change >= 25. && change > self.motion * 2.2;
-            let patch = peak >= 55. && peak > self.local * 2. && change < 12.;
+            // Only react to small patches when the background has settled.
+            // Motion immediately following a cut often peaks in several tiles.
+            let patch = self.motion < 2. && peak >= 55. && peak > self.local * 2. && change < 12.;
             self.motion = self.motion * 0.85 + change * 0.15;
             self.local = self.local * 0.85 + peak * 0.15;
             // A flat blue frame and a flat red frame have identical dHashes.
@@ -190,6 +192,27 @@ mod tests {
         f.rgb = [255, 0, 0].repeat(32 * 24);
         f.us += 40_000;
         assert_eq!(s.select(&f, Mode::Adaptive), Some(("cut", 0)));
+    }
+
+    #[test]
+    fn suppress_local_burst_after_a_cut_but_keep_another_hard_cut() {
+        let mut s = Selector::default();
+        let mut f = Pixels {
+            us: 0,
+            width: 32,
+            height: 24,
+            rgb: vec![0; 32 * 24 * 3],
+        };
+        s.select(&f, Mode::Adaptive);
+        f.us = 40_000;
+        f.rgb.fill(80);
+        assert_eq!(s.select(&f, Mode::Adaptive).unwrap().0, "cut");
+        f.us += 40_000;
+        f.rgb[..6].fill(255);
+        assert!(s.select(&f, Mode::Adaptive).is_none());
+        f.us += 40_000;
+        f.rgb.fill(255);
+        assert_eq!(s.select(&f, Mode::Adaptive).unwrap().0, "cut");
     }
 
     #[test]

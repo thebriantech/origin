@@ -104,7 +104,7 @@ pub fn run(
             ensure!(n > 0, "interval must be positive");
             format!("fixed-v1-{n}")
         }
-        Mode::Adaptive => "adaptive-v1".into(),
+        Mode::Adaptive => "adaptive-v2".into(),
     };
     db.execute_batch(
         "CREATE TEMP TABLE staging(pts_us INTEGER PRIMARY KEY,reason TEXT,dhash TEXT,jpeg BLOB);
