@@ -135,7 +135,7 @@ pub fn probe(file: &Path) -> Result<Source> {
     );
     let report: Probe = serde_json::from_slice(&output.stdout).context("invalid ffprobe JSON")?;
     let visual = report.streams.iter().find(|s| {
-        s.codec_type == "video" && !s.disposition.as_ref().is_some_and(|d| d.attached_pic != 0)
+        s.codec_type == "video" && s.disposition.as_ref().is_none_or(|d| d.attached_pic == 0)
     });
     let video = if let Some(s) = visual {
         Some(Video {
