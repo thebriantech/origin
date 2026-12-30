@@ -16,7 +16,7 @@ use walkdir::WalkDir;
     about = "Inspect local media and extract frame previews"
 )]
 struct Cli {
-    /// SQLite catalog for index, status and list. Defaults to local app data.
+    /// SQLite catalog for indexing and sampling. Defaults to local app data.
     #[arg(long, global = true)]
     db: Option<PathBuf>,
     #[command(subcommand)]
@@ -34,6 +34,30 @@ enum Action {
         /// Re-read every file even when its size and timestamp match.
         #[arg(long)]
         verify: bool,
+    },
+    /// Sample indexed videos, selecting scene changes by default.
+    Sample {
+        folder: PathBuf,
+        /// Use fixed grid intervals instead of adaptive selection.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        interval_ms: Option<u32>,
+        /// Global JPEG cache budget in MiB. Zero keeps timestamps only.
+        #[arg(long, default_value_t = 256)]
+        cache_mib: u32,
+        /// Rebuild cached samples, including unchanged videos.
+        #[arg(long)]
+        refresh: bool,
+    },
+    /// List sampled timestamps, reasons and thumbnail sizes as JSON lines.
+    Samples {
+        #[arg(long)]
+        asset_id: Option<i64>,
+    },
+    /// Export a cached JPEG without opening the original video.
+    Thumbnail {
+        sample_id: i64,
+        #[arg(long)]
+        output: PathBuf,
     },
     /// Show drive availability and job counts for each indexed root.
     Status,
@@ -122,6 +146,41 @@ fn main() -> Result<()> {
                 "{} failed file(s), use list to inspect errors",
                 stats.failed
             );
+        }
+        Action::Sample {
+            folder,
+            interval_ms,
+            cache_mib,
+            refresh,
+        } => {
+            use origin_media::sampling::Mode;
+            let mode = interval_ms.map_or(Mode::Adaptive, Mode::Fixed);
+            let stats = origin_index::sampling::run(
+                &folder,
+                &catalog()?,
+                mode,
+                u64::from(cache_mib) * 1024 * 1024,
+                refresh,
+                |path, e| eprintln!("{}: {e:#}", path.display()),
+            )?;
+            writeln!(out, "{}", serde_json::to_string(&stats)?)?;
+            ensure!(stats.failed == 0, "{} video(s) failed", stats.failed);
+        }
+        Action::Samples { asset_id } => {
+            origin_index::sampling::list(&catalog()?, asset_id, |row| Ok(writeln!(out, "{row}")?))?
+        }
+        Action::Thumbnail { sample_id, output } => {
+            ensure!(
+                output.extension().is_some_and(
+                    |ext| ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg")
+                ),
+                "output must end in .jpg or .jpeg"
+            );
+            let data = origin_index::sampling::thumbnail(&catalog()?, sample_id)?;
+            File::create_new(&output)
+                .with_context(|| format!("cannot create {}", output.display()))?
+                .write_all(&data)?;
+            writeln!(out, "{}", json!({"sample_id":sample_id,"output":output}))?;
         }
         Action::Status => origin_index::status(&catalog()?, |row| Ok(writeln!(out, "{row}")?))?,
         Action::List { duplicates } => {

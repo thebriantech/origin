@@ -198,3 +198,32 @@ fn disjoint_roots_share_duplicates_without_counting_nested_paths_twice() {
     assert_eq!(rows.len(), 2);
     assert_ne!(rows[0]["root_id"], rows[1]["root_id"]);
 }
+
+#[test]
+fn upgrades_v1_without_reindexing_assets() {
+    let temp = tempdir().unwrap();
+    let db = temp.path().join("existing.db");
+    let connection = rusqlite::Connection::open(&db).unwrap();
+    connection
+        .execute_batch(include_str!("../src/schema.sql"))
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO roots(id,path,identity) VALUES(41,'old','offline')",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO assets(id,root_id,relative_path,bytes,modified_ns,state,sha256,metadata)
+        VALUES(77,41,'example.mp4',1024,'1','ready','test','{}')",
+            [],
+        )
+        .unwrap();
+    drop(connection);
+    let before = assets(&db, false);
+    index(temp.path(), &db, 1, false, |_| {}).unwrap();
+    assert_eq!(before, assets(&db, false));
+    assert_eq!(before[0]["asset_id"], 77);
+    origin_index::sampling::list(&db, None, |_| panic!("unexpected sample")).unwrap();
+}

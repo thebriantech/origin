@@ -30,7 +30,10 @@ fn validate(db: &Connection) -> Result<()> {
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    ensure!(version == (0x4f524947, 1), "not a supported Origin catalog");
+    ensure!(
+        matches!(version, (0x4f524947, 1 | 2)),
+        "not a supported Origin catalog"
+    );
     Ok(())
 }
 
@@ -74,6 +77,11 @@ impl Writer {
             tx.commit()?;
         }
         validate(&db)?;
+        if db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 1 {
+            let tx = db.transaction()?;
+            tx.execute_batch(include_str!("samples.sql"))?;
+            tx.commit()?;
+        }
         db.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
                           PRAGMA cache_size=-8192; PRAGMA temp_store=FILE;",

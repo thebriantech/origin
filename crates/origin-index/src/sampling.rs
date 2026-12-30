@@ -1,0 +1,242 @@
+//! Store one complete sample set per video, with a shared FIFO JPEG budget.
+use crate::store::{self, Writer, identity, stamp};
+use anyhow::{Context, Result, ensure};
+use origin_media::sampling::{self, Mode};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::path::Path;
+
+#[derive(Debug, Default, Serialize)]
+pub struct Summary {
+    pub sampled: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub decoded: u64,
+    pub selected: u64,
+    pub cache_bytes: u64,
+}
+
+struct Video {
+    id: i64,
+    relative: String,
+    digest: String,
+    bytes: u64,
+    modified: String,
+    current: bool,
+}
+
+// Evict only JPEG payloads. Keep timestamps and hashes for retrieval even
+// after their thumbnails have aged out. IDs define insertion order.
+fn trim(db: &Connection, mut bytes: u64, budget: u64) -> Result<u64> {
+    if bytes > budget {
+        let mut oldest = db.prepare(
+            "SELECT id,length(jpeg) FROM samples WHERE jpeg IS NOT NULL ORDER BY id LIMIT 1",
+        )?;
+        let mut evict = db.prepare("UPDATE samples SET jpeg=NULL WHERE id=?1")?;
+        while bytes > budget {
+            let (id, n): (i64, u64) = oldest.query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            evict.execute([id])?;
+            bytes -= n;
+        }
+    }
+    Ok(bytes)
+}
+
+fn decode(db: &Connection, path: &Path, mode: Mode, budget: u64) -> Result<(u64, u64, u64)> {
+    db.execute("DELETE FROM staging", [])?;
+    let mut count = 0;
+    let mut bytes = 0;
+    let mut insert = db.prepare("INSERT INTO staging VALUES(?1,?2,?3,?4)")?;
+    let decoded = sampling::sample(path, mode, |sample| {
+        // Bound the temporary set too. When the cache is full, retain the
+        // newest previews from this clip instead of buffering a whole movie.
+        let len = sample.jpeg.len() as u64;
+        let image = (len <= budget).then_some(sample.jpeg);
+        if image.is_some() {
+            bytes += len;
+        }
+        insert.execute(params![
+            sample.pts_us,
+            sample.reason,
+            format!("{:016x}", sample.dhash),
+            image
+        ])?;
+        while bytes > budget {
+            let (pts, n): (u64, u64) = db.prepare_cached(
+                "SELECT pts_us,length(jpeg) FROM staging WHERE jpeg IS NOT NULL ORDER BY pts_us LIMIT 1")?
+                .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            db.prepare_cached("UPDATE staging SET jpeg=NULL WHERE pts_us=?1")?
+                .execute([pts])?;
+            bytes -= n;
+        }
+        count += 1;
+        Ok(())
+    })?;
+    Ok((decoded, count, bytes))
+}
+
+/// Sample only ready videos under a previously indexed root. Unchanged
+/// completed videos are resumable checkpoints, including across process exit.
+pub fn run(
+    root: &Path,
+    catalog: &Path,
+    mode: Mode,
+    budget: u64,
+    refresh: bool,
+    mut failure: impl FnMut(&Path, &anyhow::Error),
+) -> Result<Summary> {
+    ensure!(catalog.is_file(), "run index before sample");
+    let root = root.canonicalize()?;
+    let key = identity(&root)?;
+    let mut writer = Writer::open(catalog)?;
+    let db = &mut writer.db;
+    let id: i64 = db
+        .query_row(
+            "SELECT id FROM roots WHERE path=?1 AND identity=?2",
+            params![root.to_str().context("invalid root path")?, key],
+            |r| r.get(0),
+        )
+        .optional()?
+        .context("index this folder first or reconnect the original drive")?;
+    let policy = match mode {
+        Mode::Fixed(n) => {
+            ensure!(n > 0, "interval must be positive");
+            format!("fixed-v1-{n}")
+        }
+        Mode::Adaptive => "adaptive-v1".into(),
+    };
+    db.execute_batch(
+        "CREATE TEMP TABLE staging(pts_us INTEGER PRIMARY KEY,reason TEXT,dhash TEXT,jpeg BLOB);
+        CREATE INDEX temp.stage_images ON staging(pts_us) WHERE jpeg IS NOT NULL;",
+    )?;
+    let mut stats = Summary::default();
+    let tx = db.transaction()?;
+    let total = tx.query_row(
+        "SELECT coalesce(sum(length(jpeg)),0) FROM samples WHERE jpeg IS NOT NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    stats.cache_bytes = trim(&tx, total, budget)?;
+    tx.commit()?;
+    let mut cursor = 0;
+    loop {
+        let next = db
+            .prepare_cached(
+                "SELECT a.id,a.relative_path,a.sha256,a.bytes,a.modified_ns,
+                    coalesce(s.digest=a.sha256 AND s.policy=?3,0)
+             FROM assets a LEFT JOIN sample_runs s ON s.asset_id=a.id
+             WHERE a.root_id=?1 AND a.state='ready' AND a.id>?2
+               AND json_extract(a.metadata,'$.kind')='video'
+             ORDER BY a.id LIMIT 1",
+            )?
+            .query_row(params![id, cursor, policy], |r| {
+                Ok(Video {
+                    id: r.get(0)?,
+                    relative: r.get(1)?,
+                    digest: r.get(2)?,
+                    bytes: r.get(3)?,
+                    modified: r.get(4)?,
+                    current: r.get(5)?,
+                })
+            })
+            .optional()?;
+        let Some(video) = next else { break };
+        cursor = video.id;
+        let path = root.join(&video.relative);
+        let unchanged = || -> Result<()> {
+            ensure!(identity(&root)? == key, "different source root");
+            let (bytes, modified) = stamp(&path)?;
+            ensure!(
+                bytes == video.bytes && modified == video.modified,
+                "source changed, run index again"
+            );
+            Ok(())
+        };
+        let result = (|| -> Result<_> {
+            unchanged()?;
+            if !refresh && video.current {
+                return Ok(None);
+            }
+            let set = decode(db, &path, mode, budget)?;
+            unchanged()?;
+            Ok(Some(set))
+        })();
+        let (decoded, selected, added) = match result {
+            Ok(Some(set)) => set,
+            Ok(None) => {
+                stats.skipped += 1;
+                continue;
+            }
+            Err(e) => {
+                stats.failed += 1;
+                failure(&path, &e);
+                continue;
+            }
+        };
+        // No reader can observe a partially decoded clip. Failures leave the
+        // prior completed policy in place, and the next run retries this clip.
+        let tx = db.transaction()?;
+        let removed: u64 = tx.query_row(
+            "SELECT coalesce(sum(length(jpeg)),0) FROM samples WHERE asset_id=?1",
+            [video.id],
+            |r| r.get(0),
+        )?;
+        tx.execute("DELETE FROM sample_runs WHERE asset_id=?1", [video.id])?;
+        tx.execute(
+            "INSERT INTO sample_runs VALUES(?1,?2,?3,?4)",
+            params![video.id, video.digest, policy, decoded],
+        )?;
+        tx.execute(
+            "INSERT INTO samples(asset_id,pts_us,reason,dhash,jpeg)
+                    SELECT ?1,pts_us,reason,dhash,jpeg FROM staging ORDER BY pts_us",
+            [video.id],
+        )?;
+        stats.cache_bytes = trim(&tx, stats.cache_bytes - removed + added, budget)?;
+        tx.commit()?;
+        stats.sampled += 1;
+        stats.selected += selected;
+        stats.decoded += decoded;
+    }
+    Ok(stats)
+}
+
+pub fn list(
+    catalog: &Path,
+    asset: Option<i64>,
+    mut emit: impl FnMut(Value) -> Result<()>,
+) -> Result<()> {
+    let db = store::reader(catalog)?;
+    let mut query = db.prepare(
+        "SELECT f.id,f.asset_id,a.relative_path,a.root_id,f.pts_us,f.reason,f.dhash,
+                coalesce(length(f.jpeg),0),s.policy
+         FROM samples f JOIN sample_runs s ON s.asset_id=f.asset_id
+         JOIN assets a ON a.id=s.asset_id AND s.digest=a.sha256
+         WHERE a.state='ready' AND (?1 IS NULL OR a.id=?1)
+         ORDER BY f.asset_id,f.pts_us",
+    )?;
+    let mut rows = query.query([asset])?;
+    while let Some(r) = rows.next()? {
+        let us: u64 = r.get(4)?;
+        emit(
+            json!({"sample_id":r.get::<_,i64>(0)?,"asset_id":r.get::<_,i64>(1)?,
+            "relative_path":r.get::<_,String>(2)?,"root_id":r.get::<_,i64>(3)?,
+            "pts_us":us,"at_ms":(us+500)/1000,"reason":r.get::<_,String>(5)?,
+            "dhash":r.get::<_,String>(6)?,"thumbnail_bytes":r.get::<_,u64>(7)?,
+            "policy":r.get::<_,String>(8)?}),
+        )?;
+    }
+    Ok(())
+}
+
+pub fn thumbnail(catalog: &Path, id: i64) -> Result<Vec<u8>> {
+    let db = store::reader(catalog)?;
+    db.query_row(
+        "SELECT f.jpeg FROM samples f JOIN assets a ON f.asset_id=a.id
+        WHERE f.id=?1 AND a.state='ready' AND f.jpeg IS NOT NULL",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()?
+    .context("sample not cached; run sample --refresh with a larger budget")
+}
