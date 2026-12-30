@@ -144,9 +144,23 @@ fn rank_once_per_source_resume_and_invalidate() -> anyhow::Result<()> {
         5
     );
     fs::rename(tmp.path().join("offline"), &root)?;
+    let cached = |limit| sampling::storyboard(&db, id, &hits[0].path, limit);
+    assert!(cached(12)?.is_empty());
     sample(1 << 20)?;
+    assert!(sampling::storyboard(&db, id, &photo, 12)?.is_empty());
+    assert!(cached(1).is_err());
+    assert_eq!(
+        cached(2)?.iter().map(|(ms, _)| *ms).collect::<Vec<_>>(),
+        [0, 1500]
+    );
+    assert_eq!(cached(12)?.len(), 4);
     assert_eq!(query()?.len(), 1);
     fs::remove_file(&movie)?;
+    assert!(
+        cached(12)?
+            .iter()
+            .all(|(_, jpeg)| jpeg.starts_with(&[0xff, 0xd8]))
+    );
     assert_eq!(
         embed(&db, "test", |_| Ok(vec![1., 0.]), |_, e| panic!("{e}"))?.encoded,
         4

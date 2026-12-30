@@ -369,3 +369,61 @@ pub fn thumbnail(catalog: &Path, id: i64) -> Result<Vec<u8>> {
     .optional()?
     .context("sample not cached; run sample --refresh with a larger budget")
 }
+
+/// A small, read-only contact sheet. No access to the media drive is needed.
+/// Match both the durable ID and location before serving cached pixels.
+pub fn storyboard(
+    catalog: &Path,
+    asset: i64,
+    path: &Path,
+    limit: usize,
+) -> Result<Vec<(u64, Vec<u8>)>> {
+    ensure!((2..=24).contains(&limit), "invalid storyboard size");
+    let mut db = store::reader(catalog)?;
+    let tx = db.transaction()?;
+    if !tx.table_exists(None, "samples")? {
+        return Ok(Vec::new());
+    }
+    let location = tx
+        .query_row(
+            "SELECT r.path,a.relative_path FROM assets a JOIN roots r ON a.root_id=r.id
+         JOIN sample_runs s ON s.asset_id=a.id AND s.digest=a.sha256
+         WHERE a.id=?1 AND a.state='ready'",
+            [asset],
+            |row| {
+                Ok(std::path::PathBuf::from(row.get::<_, String>(0)?)
+                    .join(row.get::<_, String>(1)?))
+            },
+        )
+        .optional()?;
+    if location.as_deref() != Some(path) {
+        return Ok(Vec::new());
+    }
+    // Seek within the existing (asset_id,pts_us) index. An evicted prefix
+    // should only be traversed once, even for a very long recording.
+    let range:Option<(u64,u64)>=tx.query_row(
+        "SELECT pts_us,(SELECT pts_us FROM samples WHERE asset_id=?1 AND jpeg IS NOT NULL ORDER BY pts_us DESC LIMIT 1)
+         FROM samples WHERE asset_id=?1 AND jpeg IS NOT NULL ORDER BY pts_us LIMIT 1",
+        [asset],|row|Ok((row.get(0)?,row.get(1)?))
+    ).optional()?;
+    let Some((first, last)) = range else {
+        return Ok(Vec::new());
+    };
+    let mut seek = tx.prepare(
+        "SELECT pts_us,jpeg FROM samples WHERE asset_id=?1 AND pts_us>=?2 AND jpeg IS NOT NULL
+         ORDER BY pts_us LIMIT 1",
+    )?;
+    let mut frames = Vec::new();
+    let mut previous = None;
+    for step in 0..limit {
+        let target = first + ((last - first) as u128 * step as u128 / (limit - 1) as u128) as u64;
+        if previous.is_some_and(|t| t >= target) {
+            continue;
+        }
+        let (us, jpeg): (u64, Vec<u8>) =
+            seek.query_row(params![asset, target], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        previous = Some(us);
+        frames.push(((us + 500) / 1000, jpeg));
+    }
+    Ok(frames)
+}
