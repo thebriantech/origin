@@ -4,12 +4,12 @@
 
 ## CLI validation
 
-Results at commit `2992a63` using synthetic media and the locked workspace dependencies, including [video sampling and catalog migration](SAMPLING.md).
+Results at commit `d740ad0` with locked workspace dependencies, including [sampling](SAMPLING.md), catalog migration and retrieval. The [real-model smoke test](VISION.md#cli-validation) ran separately on both CPU targets.
 
 | OS | Rust | FFmpeg and ffprobe | Workspace tests | Formatting and Clippy |
 |---|---|---|---|---|
-| Windows x86-64 | 1.101.0 | 9.1 | 18 passed | Passed |
-| Ubuntu 24.04.4 LTS x86-64 | 1.95.0 | 6.1.1 | 18 passed | Passed |
+| Windows x86-64 | 1.101.0 | 9.1 | 22 passed | Passed |
+| Ubuntu 24.04.4 LTS x86-64 | 1.95.0 | 6.1.1 | 22 passed | Passed |
 | macOS | — | — | Untested | Untested |
 
 To repeat the checks, run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`.

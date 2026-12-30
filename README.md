@@ -4,7 +4,7 @@
 <h1 align="center">Origin</h1>
 <p align="center">Find the original image, video frame or sound effect in your local media library.</p>
 
-**Status — Rust CLI prototype.** Index local metadata, find exact copies, sample video and export cached previews. Semantic search, the desktop app and MCP are planned.
+**Status — Rust CLI prototype.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Sound search, the desktop app and MCP are planned.
 
 ## Run the prototype
 
@@ -28,6 +28,9 @@ Open `preview.png`. The clock in the frame should read **1.200**. The clip start
 | `sample <folder>` | Select frames from indexed videos. Use `--interval-ms 1000` for a fixed grid. |
 | `samples [--asset-id <id>]` | One JSON record per selection with the timestamp, reason, hash and cache size. |
 | `thumbnail <sample_id> --output <new.jpg>` | Export a cached JPEG, even with the source drive disconnected. |
+| `embed` | Encode photos and sampled video frames across the catalog. Requires the optional [vision pack](docs/VISION.md). |
+| `search --text <description>` | Rank visual candidates, including direct Vietnamese and English queries. |
+| `search --image <image>` | Rank candidates for a saved screenshot or crop. Both query modes support `--limit 5`. |
 | `status` | One JSON line per source folder with availability and job counts. |
 | `list [--duplicates]` | Stored locations, metadata, SHA-256 digests and errors. The optional filter shows all ready locations sharing a digest. |
 | `scan <folder>` | One JSON line per readable image, video or audio file. Reports errors on stderr, continues scanning and exits with failure if any file failed. |
@@ -66,6 +69,18 @@ cargo run --locked -- thumbnail 1 --output smoke/shot.jpg --db smoke/demo.db
 ```
 
 Repeat `sample` to skip completed videos. Changing the sampling mode replaces the prior selection for each successfully sampled clip. The default cache holds up to 256 MiB of JPEG data across all folders. Set `--cache-mib 0` to evict all cached JPEGs and keep the timestamps and hashes. Use `--refresh` with a larger budget to regenerate previews. See the [sampling benchmark and recovery details](docs/SAMPLING.md).
+
+## Search by description or screenshot
+
+Follow the [model setup and evaluation guide](docs/VISION.md) once. Use the same catalog as the index and sample commands above. For useful semantic results, try a small folder of photos and video first. The synthetic timestamp fixture mainly tests decoding.
+
+```sh
+origin embed --db smoke/demo.db
+origin search --db smoke/demo.db --text "một con mèo vằn" --limit 3
+origin search --db smoke/demo.db --image preview.png --limit 3
+```
+
+Each JSON line points to one candidate source. Videos include the best sampled timestamp. A high similarity score alone cannot establish provenance. The first catalog write upgrades older databases to schema v3. Back up a closed catalog before upgrading if you need to use an older binary again.
 
 ## Planned workflow
 

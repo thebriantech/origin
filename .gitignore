@@ -15,3 +15,8 @@ Thumbs.db
 *.db-*
 *.db.lock
 __pycache__/
+
+# Optional local model packs
+/models/
+*.onnx
+*.safetensors
