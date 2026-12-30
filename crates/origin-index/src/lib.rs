@@ -1,6 +1,7 @@
 //! Incremental local catalog. Discovery and checkpoints share a single writer.
 pub mod sampling;
 mod store;
+pub mod visual;
 
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};

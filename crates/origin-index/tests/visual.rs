@@ -1,0 +1,132 @@
+use origin_index::{
+    index, sampling,
+    visual::{Input, embed, search},
+};
+use origin_media::sampling::Mode;
+use std::{fs, process::Command};
+use tempfile::tempdir;
+
+#[test]
+fn rank_once_per_source_resume_and_invalidate() -> anyhow::Result<()> {
+    let tmp = tempdir()?;
+    let root = tmp.path().join("gốc");
+    fs::create_dir(&root)?;
+    let db = tmp.path().join("library.db");
+    let photo = root.join("mèo.png");
+    let movie = root.join("scene.mp4");
+    for (out, opts) in [(&photo, vec!["-frames:v", "1"]), (&movie, vec!["-t", "2"])] {
+        assert!(
+            Command::new("ffmpeg")
+                .args([
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=160x96:rate=10"
+                ])
+                .args(opts)
+                .arg(out)
+                .status()?
+                .success()
+        );
+    }
+    index(&root, &db, 1, false, |_| {})?;
+    let query = || search(&db, "test", &[1., 0.], 5);
+    let initial = embed(
+        &db,
+        "test",
+        |i| {
+            assert!(matches!(i, Input::Image(_)));
+            Ok(vec![0.6, 0.8])
+        },
+        |_, e| panic!("{e}"),
+    )?;
+    assert_eq!((initial.encoded, initial.unsampled_videos), (1, 1));
+    let sample = |budget| {
+        sampling::run(&root, &db, Mode::Fixed(500), budget, true, |_, e| {
+            panic!("{e}")
+        })
+    };
+    assert_eq!(sample(0)?.selected, 4);
+    let mut calls = 0;
+    let result = embed(
+        &db,
+        "test",
+        |i| {
+            assert!(matches!(i, Input::Preview(bytes) if !bytes.is_empty()));
+            calls += 1;
+            if calls == 3 {
+                anyhow::bail!("interruption")
+            }
+            Ok(if calls == 2 {
+                vec![1., 0.]
+            } else {
+                vec![0., 1.]
+            })
+        },
+        |_, _| {},
+    )?;
+    assert_eq!((result.encoded, result.failed_assets), (2, 1));
+    let resumed = embed(&db, "test", |_| Ok(vec![-1., 0.]), |_, e| panic!("{e}"))?;
+    assert_eq!((resumed.encoded, resumed.skipped), (2, 3));
+    let hits = query()?;
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].at_ms, Some(500));
+    assert_eq!(hits[0].pts_us, Some(500_000));
+    assert_eq!(hits[1].score, 0.6);
+    assert_eq!(hits[1].sample_id, None);
+    assert!(search(&db, "other", &[1., 0.], 1)?.is_empty());
+    assert!(search(&db, "test", &[1.], 1).is_err());
+    assert!(search(&db, "test", &[f32::NAN, 0.], 1).is_err());
+    assert_eq!(search(&db, "test", &[0., 1.], 1)?.len(), 1);
+    fs::rename(&root, tmp.path().join("offline"))?;
+    assert_eq!(query()?.len(), 2);
+    assert_eq!(
+        embed(&db, "test", |_| panic!(), |_, _| panic!())?.skipped,
+        5
+    );
+    fs::rename(tmp.path().join("offline"), &root)?;
+    sample(1 << 20)?;
+    assert_eq!(query()?.len(), 1);
+    fs::remove_file(&movie)?;
+    assert_eq!(
+        embed(&db, "test", |_| Ok(vec![1., 0.]), |_, e| panic!("{e}"))?.encoded,
+        4
+    );
+    // Change the file digest without changing its pixels.
+    let mut bytes = fs::read(&photo)?;
+    bytes.push(0);
+    fs::write(&photo, bytes)?;
+    index(&root, &db, 1, true, |_| {})?;
+    assert!(query()?.is_empty());
+    assert_eq!(
+        embed(&db, "test", |_| Ok(vec![1., 0.]), |_, e| panic!("{e}"))?.encoded,
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn upgrade_v2_without_reindexing() -> anyhow::Result<()> {
+    let tmp = tempdir()?;
+    let db = tmp.path().join("v2.db");
+    let conn = rusqlite::Connection::open(&db)?;
+    conn.execute_batch(include_str!("../src/schema.sql"))?;
+    conn.execute_batch(include_str!("../src/samples.sql"))?;
+    conn.execute_batch(
+        "INSERT INTO roots VALUES(1,'offline','original');
+        INSERT INTO assets VALUES(42,1,'film.mov',1,'0','ready','abc','{\"kind\":\"video\"}',NULL);
+        INSERT INTO sample_runs VALUES(42,'abc','adaptive-v2',10);
+        INSERT INTO samples VALUES(8,42,1234567,'cut','0',x'01');",
+    )?;
+    drop(conn);
+    assert!(search(&db, "v", &[1.], 5).is_err());
+    embed(&db, "v", |_| Ok(vec![1.]), |_, e| panic!("{e}"))?;
+    let hits = search(&db, "v", &[1.], 5)?;
+    assert_eq!(
+        (hits[0].asset_id, hits[0].sample_id, hits[0].at_ms),
+        (42, Some(8), Some(1235))
+    );
+    Ok(())
+}
