@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod posters;
 pub mod queue;
 pub mod sampling;
+mod snapshot;
 pub mod sounds;
 mod store;
 pub mod visual;
@@ -270,15 +271,19 @@ pub fn list(
     )?;
     let mut rows = statement.query([duplicates])?;
     while let Some(r) = rows.next()? {
-        let metadata: Option<String> = r.get(7)?;
-        emit(
-            json!({"asset_id":r.get::<_,i64>(0)?,"root_id":r.get::<_,i64>(1)?,
+        emit(asset_row(r)?)?;
+    }
+    Ok(())
+}
+
+fn asset_row(r: &rusqlite::Row<'_>) -> Result<Value> {
+    let metadata: Option<String> = r.get(7)?;
+    Ok(
+        json!({"asset_id":r.get::<_,i64>(0)?,"root_id":r.get::<_,i64>(1)?,
             "root":r.get::<_,String>(2)?,"relative_path":r.get::<_,String>(3)?,
             "state":r.get::<_,String>(4)?,"bytes":r.get::<_,u64>(5)?,
             "sha256":r.get::<_,Option<String>>(6)?,
             "metadata":metadata.as_deref().map(serde_json::from_str::<Value>).transpose()?,
             "error":r.get::<_,Option<String>>(8)?}),
-        )?;
-    }
-    Ok(())
+    )
 }

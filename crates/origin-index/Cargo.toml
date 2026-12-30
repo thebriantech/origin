@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+memchr = "2"
 anyhow.workspace = true
 origin-media = { path = "../origin-media" }
 rusqlite = { version = "0.37", features = ["bundled"] }

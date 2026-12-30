@@ -90,15 +90,12 @@ impl Catalog {
                 let input = format!("asset-{id:08}.");
                 let t = Instant::now();
                 let filter = Filter::parse(&input)?;
-                let mut results = Vec::new();
-                origin_index::list(&self.db, false, |row| {
-                    if filter.matches(&row) {
-                        results.push(row["asset_id"].as_u64());
-                    }
-                    Ok(())
-                })?;
+                let (total, results) = filter.page(&self.db, None, 0, args.limit.into())?;
                 let elapsed = t.elapsed();
-                ensure!(results == [Some(id)], "name lookup failed");
+                ensure!(
+                    total == 1 && results[0]["asset_id"] == id,
+                    "name lookup failed"
+                );
                 elapsed
             }
         };
@@ -125,9 +122,9 @@ pub fn run(args: Args) -> Result<()> {
         "no vectors in this catalog"
     );
     let dir = create_run(&args.out, None)?;
-    for i in 0..args.warmup {
-        c.query(&args, i)?;
-    }
+    let warmup_ms = (0..args.warmup)
+        .map(|i| c.query(&args, i))
+        .collect::<Result<Vec<_>>>()?;
     let threads = usize::from(args.concurrency);
     let start = Instant::now();
     let mut samples = std::thread::scope(|scope| -> Result<Vec<(u32, f64)>> {
@@ -162,7 +159,7 @@ pub fn run(args: Args) -> Result<()> {
         "host":environment(),"assets":c.assets,"vectors":c.vectors,"seed":c.seed,
         "queries":args.queries,"warmup":args.warmup,"workers":threads,"limit":args.limit,
         "latency_ms":summary(&times),"wall_ms":ms(wall),"qps":times.len() as f64/wall.as_secs_f64(),
-        "verified":times.len(),"samples_ms":times});
+        "verified":times.len(),"samples_ms":times,"warmup_ms":warmup_ms});
     save(&dir, "search.json", &result)?;
     println!("{}", result["latency_ms"]);
     Ok(())

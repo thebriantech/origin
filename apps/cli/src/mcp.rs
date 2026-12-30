@@ -133,15 +133,9 @@ impl Server<'_> {
             })?,
             "search_media" | "get_media_metadata" => {
                 let filter = Filter::parse(query)?;
-                origin_index::list(self.db, false, |r| {
-                    if rows.len() < limit
-                        && asset.is_none_or(|id| r["asset_id"] == id)
-                        && filter.matches(&r)
-                    {
-                        rows.push(item(&r));
-                    }
-                    Ok(())
-                })?;
+                for r in filter.page(self.db, asset, 0, limit)?.1 {
+                    rows.push(item(&r));
+                }
                 ensure!(
                     asset.is_none() || !rows.is_empty(),
                     "unknown or unavailable asset"

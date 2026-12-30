@@ -579,16 +579,10 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
     };
     page.filter = Some(q);
     page.offset = offset;
-    origin_index::list(db, false, |row| {
-        if !filter.matches(&row) {
-            return Ok(());
-        }
+    let (count, rows) = filter.page(db, None, offset, PAGE)?;
+    page.count = count;
+    for row in rows {
         let relative = row["relative_path"].as_str().context("Missing path")?;
-
-        page.count += 1;
-        if page.count <= offset || page.cards.len() >= PAGE {
-            return Ok(());
-        }
         let path = PathBuf::from(row["root"].as_str().context("Missing root")?).join(relative);
         let kind = row["metadata"]["kind"]
             .as_str()
@@ -626,7 +620,7 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
                 card.preview = Some(handle(img));
                 card.time = Some(0);
                 page.cards.push(card);
-                return Ok(());
+                continue;
             }
             let mut sample = None;
             sampling::list(db, Some(id), |s| {
@@ -645,8 +639,8 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
             card.preview = photo(&card.path);
         }
         page.cards.push(card);
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 fn frame(path: &Path, ms: u64) -> Option<Handle> {
