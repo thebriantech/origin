@@ -54,7 +54,8 @@ fn rank_once_per_source_resume_and_invalidate() -> anyhow::Result<()> {
         video_id = row["asset_id"].as_i64();
         Ok(())
     })?;
-    let selected = |id| {
+    let mut events = Vec::new();
+    let mut selected = |id| {
         sampling::run_selected(
             &root,
             &db,
@@ -65,12 +66,15 @@ fn rank_once_per_source_resume_and_invalidate() -> anyhow::Result<()> {
                 asset_id: Some(id),
             },
             |_, e| panic!("{e}"),
+            |done, total| events.push((done, total)),
         )
     };
     assert_eq!(selected(video_id.unwrap())?.skipped, 1);
     assert!(selected(i64::MAX).is_err());
+    assert_eq!(events, [(0, 1), (1, 1)]);
+    events.clear();
     let mut calls = 0;
-    let result = embed(
+    let result = origin_index::visual::embed_with_progress(
         &db,
         "test",
         |i| {
@@ -86,7 +90,9 @@ fn rank_once_per_source_resume_and_invalidate() -> anyhow::Result<()> {
             })
         },
         |_, _| {},
+        |done, total| events.push((done, total)),
     )?;
+    assert_eq!(events, [(0, 2), (1, 2), (2, 2)]);
     assert_eq!((result.encoded, result.failed_assets), (2, 1));
     let resumed = embed(&db, "test", |_| Ok(vec![-1., 0.]), |_, e| panic!("{e}"))?;
     assert_eq!((resumed.encoded, resumed.skipped), (2, 3));

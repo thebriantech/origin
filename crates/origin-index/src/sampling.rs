@@ -96,6 +96,7 @@ pub fn run(
             asset_id: None,
         },
         failure,
+        |_, _| {},
     )
 }
 
@@ -111,6 +112,7 @@ pub fn run_selected(
     catalog: &Path,
     options: Options,
     mut failure: impl FnMut(&Path, &anyhow::Error),
+    mut progress: impl FnMut(usize, usize),
 ) -> Result<Summary> {
     let Options {
         mode,
@@ -138,13 +140,15 @@ pub fn run_selected(
         }
         Mode::Adaptive => "adaptive-v2".into(),
     };
+    let videos: usize = db.query_row(
+        "SELECT count(*) FROM assets WHERE root_id=?1 AND (?2 IS NULL OR id=?2)
+         AND state='ready' AND json_extract(metadata,'$.kind')='video'",
+        params![id, asset_id],
+        |r| r.get(0),
+    )?;
     if let Some(asset) = asset_id {
         ensure!(
-            db.prepare(
-                "SELECT 1 FROM assets WHERE root_id=?1 AND id=?2 AND state='ready'
-                AND json_extract(metadata,'$.kind')='video'"
-            )?
-            .exists(params![id, asset])?,
+            videos == 1,
             "asset {asset} is not an indexed video in this folder"
         );
     }
@@ -163,6 +167,7 @@ pub fn run_selected(
     tx.commit()?;
     let mut cursor = 0;
     loop {
+        progress(stats.sampled + stats.skipped + stats.failed, videos);
         let next = db
             .prepare_cached(
                 "SELECT a.id,a.relative_path,a.sha256,a.bytes,a.modified_ns,

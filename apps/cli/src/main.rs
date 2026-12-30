@@ -261,6 +261,7 @@ fn main() -> Result<()> {
                     asset_id,
                 },
                 |path, e| eprintln!("{}: {e:#}", path.display()),
+                |_, _| {},
             )?;
             writeln!(out, "{}", serde_json::to_string(&stats)?)?;
             ensure!(stats.failed == 0, "{} video(s) failed", stats.failed);

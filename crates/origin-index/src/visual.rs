@@ -146,13 +146,32 @@ impl Asset {
 pub fn embed(
     catalog: &Path,
     model: &str,
+    encode: impl FnMut(Input) -> Result<Vec<f32>>,
+    failure: impl FnMut(&Path, &anyhow::Error),
+) -> Result<Summary> {
+    embed_with_progress(catalog, model, encode, failure, |_, _| {})
+}
+
+/// Report completed source files, including cached, failed and unsampled assets.
+pub fn embed_with_progress(
+    catalog: &Path,
+    model: &str,
     mut encode: impl FnMut(Input) -> Result<Vec<f32>>,
     mut failure: impl FnMut(&Path, &anyhow::Error),
+    mut progress: impl FnMut(usize, usize),
 ) -> Result<Summary> {
     ensure!(catalog.is_file(), "run index before embed");
     let writer = Writer::open(catalog)?;
     let db = &writer.db;
     let mut stats = Summary::default();
+    let total = db.query_row(
+        "SELECT count(*) FROM assets WHERE state='ready'
+        AND json_extract(metadata,'$.kind') IN ('image','video')",
+        [],
+        |r| r.get(0),
+    )?;
+    let mut done = 0;
+    progress(done, total);
     let mut next=db.prepare(
         "SELECT a.id,r.path,r.identity,a.relative_path,a.bytes,a.modified_ns,a.sha256,
                 json_extract(a.metadata,'$.kind')='video',s.policy
@@ -185,6 +204,8 @@ pub fn embed(
             stats.failed_assets += 1;
             failure(&asset.path, &e);
         }
+        done += 1;
+        progress(done, total);
     }
     Ok(stats)
 }

@@ -92,24 +92,53 @@ fn models() -> Result<PathBuf> {
         .join("siglip2"))
 }
 
-fn embed(db: &Path, report: &mut impl FnMut(String)) -> Result<visual::Summary> {
+#[derive(Debug, Clone)]
+pub struct Progress {
+    pub label: String,
+    pub percent: Option<u8>,
+}
+
+impl From<&str> for Progress {
+    fn from(label: &str) -> Self {
+        Self {
+            label: label.into(),
+            percent: None,
+        }
+    }
+}
+
+fn stage(name: &str, done: usize, total: usize) -> Progress {
+    let percent = if total == 0 {
+        100
+    } else {
+        (done.min(total) as u128 * 100 / total as u128) as u8
+    };
+    Progress {
+        label: format!("{name}   ·   {done} / {total}   ·   {percent}%"),
+        percent: Some(percent),
+    }
+}
+
+#[test]
+fn stage_counts_completed_files() {
+    assert_eq!(stage("test", 0, 0).percent, Some(100));
+    assert_eq!(stage("test", 0, 1).percent, Some(0));
+    assert_eq!(stage("test", 2, 3).percent, Some(66));
+    assert_eq!(stage("test", 2239, 2239).percent, Some(100));
+}
+
+fn embed(db: &Path, report: &mut impl FnMut(Progress)) -> Result<visual::Summary> {
     report("Loading local visual model…".into());
     let mut vision = Vision::load(&models()?)?;
-    let mut count = 0usize;
-    visual::embed(
+    visual::embed_with_progress(
         db,
         MODEL,
-        |input| {
-            count += 1;
-            if count == 1 || count.is_multiple_of(5) {
-                report(format!("Encoding visual item {count}…"));
-            }
-            match input {
-                Input::Image(p) => vision.image(p),
-                Input::Preview(bytes) => vision.preview(bytes),
-            }
+        |input| match input {
+            Input::Image(p) => vision.image(p),
+            Input::Preview(bytes) => vision.preview(bytes),
         },
         |_, _| {},
+        |done, total| report(stage("3 / 3   Visual index · files", done, total)),
     )
 }
 
@@ -133,7 +162,7 @@ pub fn handle(image: image::DynamicImage) -> Handle {
     Handle::from_rgba(img.width(), img.height(), img.into_raw())
 }
 
-pub fn run(job: Job, mut report: impl FnMut(String)) -> Result<Page> {
+pub fn run(job: Job, mut report: impl FnMut(Progress)) -> Result<Page> {
     let db = database()?;
     let mut page = Page::default();
     match job {
@@ -233,19 +262,31 @@ pub fn run(job: Job, mut report: impl FnMut(String)) -> Result<Page> {
             std::fs::create_dir_all(db.parent().unwrap())?;
             report("Reading file metadata…".into());
             let indexed = origin_index::index(&root, &db, 2, false, |stats| {
-                report(format!(
-                    "Indexing   ·   {} read   /   {} unchanged   /   {} failed",
-                    stats.indexed, stats.skipped, stats.failed
-                ));
+                if stats.discovery_complete {
+                    report(stage(
+                        "1 / 3   Metadata · files",
+                        stats.indexed + stats.skipped + stats.failed,
+                        stats.discovered,
+                    ));
+                } else {
+                    report(Progress {
+                        label: format!("Discovering media   ·   {} found", stats.discovered),
+                        percent: None,
+                    });
+                }
             })?;
             report("Sampling video frames…".into());
-            let sampled = sampling::run(
+            let sampled = sampling::run_selected(
                 &root,
                 &db,
-                Mode::Adaptive,
-                256 * 1024 * 1024,
-                false,
+                sampling::Options {
+                    mode: Mode::Adaptive,
+                    budget: 256 * 1024 * 1024,
+                    refresh: false,
+                    asset_id: None,
+                },
                 |_, _| {},
+                |done, total| report(stage("2 / 3   Sampling · videos", done, total)),
             )?;
             page.note = format!(
                 "{} indexed   ·   {} unchanged   ·   {} errors",

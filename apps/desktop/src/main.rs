@@ -73,6 +73,7 @@ fn main() -> iced::Result {
                     .filter(|dir| dir.is_dir()),
                 playing: false,
                 message: String::new(),
+                percent: None,
                 logo: library::handle(logo),
             };
             let job = Job::Browse(String::new(), 0);
@@ -120,7 +121,7 @@ enum Msg {
     Play(PathBuf, u64),
     Played(Result<(), String>),
     Copy(String),
-    Progress(String),
+    Progress(library::Progress),
     Done(Result<Page, String>),
     Cancel,
     #[cfg(feature = "ui-smoke")]
@@ -134,6 +135,7 @@ struct App {
     playing: bool,
     demo: Option<PathBuf>,
     message: String,
+    percent: Option<u8>,
     logo: image::Handle,
 }
 
@@ -196,7 +198,8 @@ impl App {
             use iced_futures::futures::SinkExt;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 library::run(job, |s| {
-                    let _ = tx.try_send(Msg::Progress(s));
+                    // Preserve stage transitions even on a fast, entirely cached rescan.
+                    let _ = iced_futures::futures::executor::block_on(tx.send(Msg::Progress(s)));
                 })
             }))
             .map_err(|_| "Media job stopped. Try a smaller folder.".to_string())
@@ -226,6 +229,7 @@ impl App {
             }
             Msg::Done(result) => {
                 self.busy = false;
+                self.percent = None;
                 match result {
                     Ok(page) => {
                         self.message = page.note.clone();
@@ -246,7 +250,10 @@ impl App {
                     scrollable::RelativeOffset::START,
                 );
             }
-            Msg::Progress(s) => self.message = s,
+            Msg::Progress(progress) => {
+                self.message = progress.label;
+                self.percent = progress.percent;
+            }
             Msg::Query(s) => self.query = s,
             Msg::Copy(s) => {
                 self.message = "Path copied".into();
@@ -461,6 +468,10 @@ impl App {
             } else {
                 ("No matches", "Try a shorter name or clear your search.")
             };
+            if let Some(percent) = self.percent {
+                grid = grid
+                    .push(iced::widget::progress_bar(0.0..=100.0, f32::from(percent)).height(8));
+            }
             grid = grid.push(
                 container(
                     column![
@@ -628,6 +639,7 @@ mod tests {
                 playing: false,
                 demo: None,
                 message: String::new(),
+                percent: None,
                 logo: image::Handle::from_rgba(1, 1, vec![0; 4]),
             };
             let _ = app.update(Msg::Cancel);

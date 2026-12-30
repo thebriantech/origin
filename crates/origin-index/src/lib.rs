@@ -19,6 +19,8 @@ use store::{Writer, identity, stamp};
 
 #[derive(Default, Debug, Serialize)]
 pub struct Progress {
+    #[serde(skip)]
+    pub discovery_complete: bool,
     pub discovered: usize,
     pub skipped: usize,
     pub indexed: usize,
@@ -122,6 +124,7 @@ pub fn index(
     let mut writer = Writer::open(catalog)?;
     let mut stats = Progress::default();
     let id = writer.discover(&root, &key, verify, &mut stats, &mut report)?;
+    stats.discovery_complete = true;
     report(&stats);
     if stats.skipped == stats.discovered {
         return Ok(stats);
