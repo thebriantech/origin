@@ -72,6 +72,15 @@ fn filter_only_weak_text_results() {
 }
 
 impl Page {
+    // Browsing starts at zero, regardless of the poster or hover frame.
+    pub fn start_time(&self, card: &Card) -> u64 {
+        if self.filter.is_some() {
+            0
+        } else {
+            card.time.unwrap_or_default()
+        }
+    }
+
     pub fn begin(&mut self, job: &Job, query: &mut String) {
         let title = match job {
             Job::Words(_) => "Recognized words",
@@ -670,6 +679,26 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn browsing_ignores_poster_time_but_search_keeps_matches() {
+    let card = Card {
+        asset: None,
+        path: "clip.mp4".into(),
+        kind: "video".into(),
+        time: Some(18_701),
+        duration: None,
+        preview: None,
+        detail: String::new(),
+    };
+    let mut page = Page::default();
+    assert_eq!(page.start_time(&card), 18_701);
+    for filter in ["", "clip"] {
+        page.filter = Some(filter.into());
+        assert_eq!(page.start_time(&card), 0);
+    }
+    assert!(open_player(Path::new("clip.mp4")).is_err());
+}
+
 fn frame(path: &Path, ms: u64) -> Option<Handle> {
     let source = origin_media::probe(path).ok()?;
     let frame = origin_media::frame(&source, ms).ok()?;
@@ -698,93 +727,46 @@ fn cached(db: &Path, id: i64) -> Option<Handle> {
     Some(handle(image::load_from_memory(&bytes).ok()?))
 }
 
-pub fn play(path: &Path, ms: u64) -> Result<()> {
-    use std::process::{Command, Stdio};
-    ensure!(path.is_file(), "Reconnect the drive or refresh the folder.");
-    let mut decode = Command::new("ffmpeg");
-    let mut player = Command::new("ffplay");
+pub fn open_player(path: &Path) -> Result<()> {
+    ensure!(
+        path.is_absolute()
+            && path.is_file()
+            && matches!(
+                origin_media::kind(path),
+                Some(origin_media::Kind::Video | origin_media::Kind::Audio)
+            ),
+        "Select a local video or audio file."
+    );
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        decode.creation_flags(0x08000000);
-        player.creation_flags(0x08000000);
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let file: Vec<_> = display_path(path).encode_utf16().chain([0]).collect();
+        let null = std::ptr::null();
+        // SAFETY: both wide strings are terminated and live through the call.
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                windows_sys::core::w!("open"),
+                file.as_ptr(),
+                null,
+                null,
+                SW_SHOWNORMAL,
+            )
+        };
+        ensure!(result as isize > 32, "No system player available.");
     }
-    // FFplay alone can seek to a much earlier keyframe. Trim in the decoder
-    // first, including 400 ms of context before the leading transient.
-    let start = ms.saturating_sub(400);
-    let seek = format!("{}.{:03}", start / 1000, start % 1000);
-    let mut child = decode
-        .args([
-            "-v",
-            "error",
-            "-nostdin",
-            "-ss",
-            &seek,
-            "-protocol_whitelist",
-            "file",
-            "-format_whitelist",
-            "mov,mp4,m4a,3gp,3g2,mj2,wav,mp3,flac",
-            "-i",
-        ])
-        .arg(path)
-        .args([
-            "-t",
-            "10",
-            "-map",
-            "0:V:0?",
-            "-map",
-            "0:a:0?",
-            "-map_metadata",
-            "-1",
-            "-vf",
-            "fps=25,scale=720:480:force_original_aspect_ratio=decrease:force_divisible_by=2",
-            "-c:v",
-            "mpeg4",
-            "-threads",
-            "2",
-            "-q:v",
-            "3",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "pcm_s16le",
-            "-ac",
-            "2",
-            "-f",
-            "nut",
-            "pipe:1",
-        ])
-        .stdout(Stdio::piped())
-        .spawn()
-        .context("Cannot launch FFmpeg")?;
-    let status = player
-        .args([
-            "-hide_banner",
-            "-v",
-            "error",
-            "-autoexit",
-            "-window_title",
-            "Origin preview",
-            "-volume",
-            "55",
-            "-protocol_whitelist",
-            "pipe",
-            "-f",
-            "nut",
-            "-i",
-            "pipe:0",
-        ])
-        .stdin(child.stdout.take().context("No preview pipe")?)
-        .status();
-    // Closing the player early must also stop a decoder blocked on output.
-    if child.try_wait()?.is_none() {
-        let _ = child.kill();
+    #[cfg(not(windows))]
+    {
+        let tool = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let mut child = std::process::Command::new(tool).arg(path).spawn()?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
     }
-    child.wait()?;
-    ensure!(
-        status.context("Cannot launch FFplay")?.success(),
-        "Cannot play this file. Check the audio device and codec."
-    );
     Ok(())
 }
 

@@ -56,32 +56,40 @@ fn main() -> iced::Result {
     let application = application.subscription(|_app| {
         let mut events = vec![window::resize_events().map(|(_, size)| Msg::Width(size.width))];
         events.extend(_app.hover.subscription(&_app.page));
-        events.push(iced::event::listen_with(|event, _, _| {
-            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                key, modifiers, ..
-            }) = event
-                && modifiers.command()
-                && !modifiers.alt()
-                && !modifiers.shift()
-            {
-                use iced::keyboard::Key::Character;
-                return match key.as_ref() {
-                    Character("f" | "F") => Some(Msg::Focus),
-                    Character("1") => Some(Msg::Mode(Mode::Scenes)),
-                    Character("2") => Some(Msg::Mode(Mode::Names)),
-                    Character("3") => Some(Msg::Mode(Mode::Sounds)),
-                    Character("4") => Some(Msg::Mode(Mode::Words)),
-                    #[cfg(windows)]
-                    Character("v" | "V")
-                        if clipboard_win::is_format_avail(clipboard_win::formats::CF_BITMAP) =>
-                    {
-                        Some(Msg::PasteImage)
-                    }
-                    _ => None,
-                };
-            }
-            None
-        }));
+        if _app.viewer.is_some() {
+            events.push(iced::keyboard::on_key_press(viewer::shortcut));
+        } else {
+            events.push(iced::event::listen_with(|event, _, _| {
+                if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key,
+                    modifiers,
+                    ..
+                }) = event
+                    && modifiers.command()
+                    && !modifiers.alt()
+                    && !modifiers.shift()
+                {
+                    use iced::keyboard::Key::Character;
+                    return match key.as_ref() {
+                        Character("f" | "F") => Some(Msg::Focus),
+                        Character("1") => Some(Msg::Mode(Mode::Scenes)),
+                        Character("2") => Some(Msg::Mode(Mode::Names)),
+                        Character("3") => Some(Msg::Mode(Mode::Sounds)),
+                        Character("4") => Some(Msg::Mode(Mode::Words)),
+                        #[cfg(windows)]
+                        Character("v" | "V")
+                            if clipboard_win::is_format_avail(
+                                clipboard_win::formats::CF_BITMAP,
+                            ) =>
+                        {
+                            Some(Msg::PasteImage)
+                        }
+                        _ => None,
+                    };
+                }
+                None
+            }));
+        }
         #[cfg(feature = "ui-smoke")]
         if _app.snapshot_pending {
             events.push(window::frames().map(|_| Msg::Rendered));
@@ -122,7 +130,7 @@ fn main() -> iced::Result {
                     .ok()
                     .and_then(|p| p.parent().map(|dir| dir.join("Demo")))
                     .filter(|dir| dir.is_dir()),
-                playing: false,
+                volume: 55,
                 preview_id: 0,
                 viewer: None,
                 message: String::new(),
@@ -231,7 +239,7 @@ enum Msg {
     Jump(u64),
     Decoded(u64, Option<viewer::Clip>, Result<viewer::Preview, String>),
     Play(PathBuf, u64),
-    Played(Result<(), String>),
+    Transport(viewer::Action),
     Copy(String),
     Progress(library::Progress),
     Done(Result<Page, String>),
@@ -250,7 +258,7 @@ struct App {
     query: String,
     page: Page,
     busy: bool,
-    playing: bool,
+    volume: u8,
     preview_id: u64,
     viewer: Option<viewer::Viewer>,
     demo: Option<PathBuf>,
@@ -471,6 +479,12 @@ impl App {
                         self.hover.enter(0);
                         return Task::none();
                     }
+                    if std::env::var_os("ORIGIN_TEST_PLAY").is_some()
+                        && let Some(card) = self.page.cards.first()
+                    {
+                        return self
+                            .update(Msg::Play(card.path.clone(), self.page.start_time(card)));
+                    }
                     if std::env::var_os("ORIGIN_TEST_INSPECT").is_some()
                         && let Some(card) = self.page.cards.first()
                     {
@@ -488,7 +502,7 @@ impl App {
                 self.message = progress.label;
                 self.percent = progress.percent;
             }
-            Msg::Back => self.viewer = None,
+            Msg::Back => return self.close_viewer(),
             Msg::Inspect(p, t) => {
                 self.hover.reset();
                 return self.inspect(p, t);
@@ -506,22 +520,14 @@ impl App {
                 return iced::clipboard::write(s);
             }
             Msg::Play(path, ms) => {
-                self.playing = true;
-                self.message =
-                    "Previewing up to 10 seconds   ·   Press Q in the player to stop".into();
-                return Task::perform(
-                    async move { library::play(&path, ms).map_err(|e| format!("{e:#}")) },
-                    Msg::Played,
-                );
-            }
-            Msg::Played(result) => {
-                self.playing = false;
-                if let Err(e) = result {
-                    self.message = e;
-                } else if self.message.starts_with("Previewing") {
-                    self.message = self.page.note.clone();
+                self.hover.reset();
+                let task = self.inspect(path, ms);
+                if let Some(viewer) = &mut self.viewer {
+                    viewer.autoplay = true;
                 }
+                return task;
             }
+            Msg::Transport(action) => return self.transport(action),
             Msg::Show(path) => {
                 if let Err(e) = library::reveal(&path) {
                     self.message = e.to_string()
@@ -793,7 +799,7 @@ mod tests {
                     ..Page::default()
                 },
                 busy: true,
-                playing: false,
+                volume: 55,
                 preview_id: 0,
                 viewer: None,
                 demo: None,

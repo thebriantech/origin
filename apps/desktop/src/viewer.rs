@@ -1,9 +1,12 @@
+#[path = "transport.rs"]
+mod transport;
 use super::*;
 use crate::details::Details;
 use anyhow::{Context, Result, ensure};
 use iced::widget::column;
 use origin_media::Kind;
 use std::{path::Path, sync::Arc};
+pub(crate) use transport::{Action, shortcut};
 
 #[derive(Debug, Clone)]
 pub struct Preview {
@@ -152,6 +155,13 @@ impl Clip {
 }
 
 pub struct Viewer {
+    pub(crate) autoplay: bool,
+    player: Option<origin_player::Player>,
+    paused: bool,
+    ended: bool,
+    muted: bool,
+    fullscreen: bool,
+    playback_error: Option<String>,
     origin: u64,
     details_open: bool,
     clip: Option<Clip>,
@@ -168,6 +178,13 @@ pub struct Viewer {
 impl App {
     pub fn inspect(&mut self, path: PathBuf, at: u64) -> Task<Msg> {
         self.viewer = Some(Viewer {
+            autoplay: false,
+            player: None,
+            paused: true,
+            ended: false,
+            muted: false,
+            fullscreen: false,
+            playback_error: None,
             path,
             origin: at,
             details_open: true,
@@ -184,6 +201,12 @@ impl App {
     }
     pub fn scrub(&mut self, at: u64) {
         if let Some(v) = &mut self.viewer {
+            if !v.dragging
+                && !v.paused
+                && let Some(player) = &v.player
+            {
+                player.send(origin_player::Control::Pause(true));
+            }
             v.dragging = true;
             v.cursor = if v.end > 0 {
                 at.min(v.end.saturating_sub(1))
@@ -197,6 +220,12 @@ impl App {
             return Task::none();
         };
         v.dragging = false;
+        if let Some(player) = &v.player {
+            v.ended = false;
+            player.send(origin_player::Control::Seek(v.cursor));
+            player.send(origin_player::Control::Pause(v.paused));
+            return Task::none();
+        }
         if v.pending {
             v.queued = true;
             return Task::none();
@@ -263,6 +292,17 @@ impl App {
                     v.error = Some(e);
                     v.frame = None;
                 }
+            }
+            if std::mem::take(&mut v.autoplay)
+                && let Some(source) = v.clip.as_ref().and_then(|c| c.source.as_ref())
+            {
+                v.end = source.duration_ms.unwrap_or_default().max(0) as u64;
+                v.cursor = if v.end > 0 {
+                    v.origin.min(v.end - 1)
+                } else {
+                    v.origin
+                };
+                return self.transport(Action::Toggle);
             }
             #[cfg(feature = "ui-smoke")]
             if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
@@ -339,7 +379,8 @@ impl Viewer {
             .center_y(Fill)
             .style(move |_| skin(surface));
         let mut stage = row![canvas].spacing(16).height(Fill);
-        if self.details_open
+        if !self.fullscreen
+            && self.details_open
             && let Some(clip) = &self.clip
         {
             stage = stage.push(clip.details.panel(
@@ -348,49 +389,98 @@ impl Viewer {
                 if app.width < 1080. { 258. } else { 294. },
             ));
         }
-        let mut body = column![header, stage].spacing(15);
-        if let Some(clip) = &self.clip
+        let mut body = if self.fullscreen {
+            column![stage]
+        } else {
+            column![header, stage]
+        }
+        .spacing(15);
+        if !self.fullscreen
+            && let Some(clip) = &self.clip
             && !clip.frames.is_empty()
         {
             body = body.push(clip.strip(self.cursor, app.width - 48., p));
         }
+        let slider_style = move |theme: &iced::Theme, status| {
+            let mut style = iced::widget::slider::default(theme, status);
+            style.rail.backgrounds = (p.accent.into(), p.edge.into());
+            style.handle.background = p.accent.into();
+            style
+        };
         if self.end > 1 {
             let timeline =
                 iced::widget::slider(0.0..=(self.end - 1) as f64, self.cursor as f64, |v| {
                     Msg::Scrub(v as u64)
                 })
                 .on_release(Msg::Seek)
-                .style(move |theme, status| {
-                    let mut style = iced::widget::slider::default(theme, status);
-                    style.rail.backgrounds = (p.accent.into(), p.edge.into());
-                    style.handle.background = p.accent.into();
-                    style
-                });
-            let play = button(text("Play 10 s"))
-                .padding([10, 15])
-                .style(move |_, s| style(p, true, s))
-                .on_press_maybe(
-                    (!app.playing && !self.pending)
-                        .then(|| Msg::Play(self.path.clone(), self.cursor)),
-                );
+                .style(slider_style);
+            body = body.push(timeline);
+        }
+        if self.clip.as_ref().is_some_and(|c| c.source.is_some()) {
+            let label = if self.ended {
+                "Replay"
+            } else if self.paused {
+                "Play"
+            } else {
+                "Pause"
+            };
+            let volume = if self.muted { 0 } else { app.volume };
+            let mut controls = row![
+                app.action(label, Msg::Transport(Action::Toggle), true),
+                text(format!("{}  /  {}", clock(self.cursor), clock(self.end))).size(14),
+                app.action(
+                    if self.origin == 0 {
+                        "Start"
+                    } else {
+                        "Return to match"
+                    },
+                    Msg::Jump(self.origin),
+                    false
+                ),
+                horizontal_space(),
+                app.action(
+                    if volume == 0 { "Unmute" } else { "Mute" },
+                    Msg::Transport(Action::Mute),
+                    false
+                ),
+                iced::widget::slider(0..=100, volume, |n| Msg::Transport(Action::Volume(n)))
+                    .width(85)
+                    .style(slider_style),
+            ]
+            .align_y(Alignment::Center)
+            .spacing(12);
+            if origin_media::kind(&self.path) == Some(Kind::Video) {
+                controls = controls.push(app.action(
+                    if self.fullscreen {
+                        "Exit fullscreen"
+                    } else {
+                        "Fullscreen"
+                    },
+                    Msg::Transport(Action::Fullscreen),
+                    false,
+                ));
+            }
+            body = body.push(controls);
+        }
+        if let Some(error) = self.playback_error.as_ref().or_else(|| {
+            self.error.as_ref().filter(|_| {
+                self.path.is_absolute()
+                    && matches!(
+                        origin_media::kind(&self.path),
+                        Some(Kind::Video | Kind::Audio)
+                    )
+            })
+        }) {
             body = body.push(
                 row![
-                    play,
-                    text(clock(self.cursor)),
-                    timeline,
-                    text(clock(self.end)),
+                    text(short(error, 80)).width(Fill),
                     app.action(
-                        if self.origin == 0 {
-                            "Start"
-                        } else {
-                            "Return to match"
-                        },
-                        Msg::Jump(self.origin),
+                        "Open in system player",
+                        Msg::Transport(Action::OpenExternal),
                         false
                     )
                 ]
-                .align_y(Alignment::Center)
-                .spacing(16),
+                .align_y(Alignment::Center),
             );
         }
         let hint;
@@ -409,17 +499,20 @@ impl Viewer {
             &hint
         } else if self.pending {
             "Loading preview…"
-        } else if app.playing || app.message != app.page.note {
+        } else if app.message != app.page.note {
             &app.message
         } else if origin_media::kind(&self.path) == Some(Kind::Audio) {
-            "Waveform from the selected time · up to 10 seconds"
+            "Waveform shows an excerpt   ·   Space to play or pause   ·   Left / Right to seek 5 s"
         } else if self.end > 0 {
-            "Drag the timeline to inspect a frame. Playback includes up to 400 ms of lead-in."
+            "Space  Play / pause    ·    Left / Right  Seek 5 s    ·    M  Mute    ·    F  Fullscreen    ·    Esc  Back"
         } else {
             ""
         };
-        container(body.push(text(short(note, 108)).color(p.dim).size(14)))
-            .padding(24)
+        if !self.fullscreen && !note.is_empty() {
+            body = body.push(text(short(note, 108)).color(p.dim).size(14));
+        }
+        container(body)
+            .padding(if self.fullscreen { 12 } else { 24 })
             .width(Fill)
             .height(Fill)
             .style(move |_| skin(p.bg))

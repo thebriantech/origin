@@ -409,11 +409,10 @@ impl App {
                 .center_y(height)
                 .into(),
         };
-        let at = card.time.unwrap_or_default();
+        let at = self.page.start_time(card);
         let inspect = || Msg::Inspect(card.path.clone(), at);
         let msg = if play {
-            (!self.busy && !self.playing)
-                .then(|| Msg::Play(card.path.clone(), skim.map_or(at, |x| x.0)))
+            (!self.busy).then(|| Msg::Play(card.path.clone(), at))
         } else {
             (!self.busy).then(inspect)
         };
