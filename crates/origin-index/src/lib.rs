@@ -1,4 +1,5 @@
 //! Incremental local catalog. Discovery and checkpoints share a single writer.
+pub mod posters;
 pub mod queue;
 pub mod sampling;
 mod store;

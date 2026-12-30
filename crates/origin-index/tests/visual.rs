@@ -32,6 +32,25 @@ fn rank_once_per_source_resume_and_invalidate() -> anyhow::Result<()> {
         );
     }
     index(&root, &db, 1, false, |_| {})?;
+    let mut id = 0;
+    origin_index::list(&db, false, |r| {
+        if r["metadata"]["kind"] == "video" {
+            id = r["asset_id"].as_i64().unwrap();
+        }
+        Ok(())
+    })?;
+    let stop = origin_index::Stop::default();
+    assert!(origin_index::posters::get(&db, id)?.is_none());
+    assert_eq!(
+        origin_index::posters::generate(&root, &db, &stop, |_, _| {})?,
+        0
+    );
+    assert!(
+        origin_index::posters::get(&db, id)?
+            .unwrap()
+            .starts_with(b"\x89PNG")
+    );
+    origin_index::posters::generate(&root, &db, &stop, |_, n| assert_eq!(n, 0))?;
     let query = || search(&db, "test", &[1., 0.], 5);
     let initial = embed(
         &db,

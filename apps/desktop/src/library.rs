@@ -145,7 +145,7 @@ fn embed(
             Input::Preview(bytes) => vision.preview(bytes),
         },
         |_, _| {},
-        |done, total| report(stage("3 / 3   Visual index · files", done, total)),
+        |done, total| report(stage("4 / 4   Visual index · files", done, total)),
     )
 }
 
@@ -276,7 +276,7 @@ pub fn run(
             let indexed = origin_index::index_until(&root, &db, workers, false, stop, |stats| {
                 if stats.discovery_complete {
                     report(stage(
-                        "1 / 3   Metadata · files",
+                        "1 / 4   Metadata · files",
                         stats.indexed + stats.skipped + stats.failed,
                         stats.discovered,
                     ));
@@ -286,6 +286,9 @@ pub fn run(
                         percent: None,
                     });
                 }
+            })?;
+            let preview_errors = origin_index::posters::generate(&root, &db, stop, |n, total| {
+                report(stage("2 / 4   Previews · videos", n, total))
             })?;
             report("Sampling video frames…".into());
             stop.check()?;
@@ -300,13 +303,13 @@ pub fn run(
                 },
                 stop,
                 |_, _| {},
-                |done, total| report(stage("2 / 3   Sampling · videos", done, total)),
+                |done, total| report(stage("3 / 4   Sampling · videos", done, total)),
             )?;
             page.note = format!(
                 "{} indexed   ·   {} unchanged   ·   {} errors",
                 indexed.indexed,
                 indexed.skipped,
-                indexed.failed + sampled.failed
+                indexed.failed + sampled.failed + preview_errors
             );
             stop.check()?;
             match embed(&db, &root, stop, &mut report) {
@@ -376,6 +379,14 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
         };
         if card.kind == "video" {
             let id = row["asset_id"].as_i64().context("Missing asset id")?;
+            if let Some(bytes) = origin_index::posters::get(db, id)?
+                && let Ok(img) = image::load_from_memory(&bytes)
+            {
+                card.preview = Some(handle(img));
+                card.time = Some(0);
+                page.cards.push(card);
+                return Ok(());
+            }
             let mut sample = None;
             sampling::list(db, Some(id), |s| {
                 if sample.is_none() && s["thumbnail_bytes"].as_u64().unwrap_or(0) > 0 {

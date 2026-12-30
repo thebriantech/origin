@@ -80,6 +80,8 @@ enum Action {
         #[arg(long)]
         output: PathBuf,
     },
+    /// Cache first-frame thumbnails without analyzing entire videos.
+    Posters { folder: PathBuf },
     /// Show drive availability and job counts for each indexed root.
     Status,
     /// Stream stored metadata and errors, including offline locations.
@@ -281,6 +283,17 @@ fn main() -> Result<()> {
                 .with_context(|| format!("cannot create {}", output.display()))?
                 .write_all(&data)?;
             writeln!(out, "{}", json!({"sample_id":sample_id,"output":output}))?;
+        }
+        Action::Posters { folder } => {
+            let mut total = 0;
+            let failed = origin_index::posters::generate(
+                &folder,
+                &catalog()?,
+                &origin_index::Stop::default(),
+                |_, n| total = n,
+            )?;
+            writeln!(out, "{}", json!({"created":total-failed,"failed":failed}))?;
+            ensure!(failed == 0, "some posters could not be generated");
         }
         Action::Status => origin_index::status(&catalog()?, |row| Ok(writeln!(out, "{row}")?))?,
         Action::List { duplicates } => {
