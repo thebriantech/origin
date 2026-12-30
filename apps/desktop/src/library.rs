@@ -181,20 +181,32 @@ fn embed(
     stop: &origin_index::Stop,
     report: &mut impl FnMut(Progress),
 ) -> Result<visual::Summary> {
-    report("Loading local visual model…".into());
-    let mut vision = Vision::load(&models()?)?;
-    visual::embed_until(
+    let mut encoder = std::cell::OnceCell::new();
+    let dir = models()?;
+    let result = visual::embed_until(
         db,
         MODEL,
         Some(root),
         stop,
-        |input| match input {
-            Input::Image(p) => vision.image(p),
-            Input::Preview(bytes) => vision.preview(bytes),
+        |input| {
+            encoder.get_or_init(|| Vision::load(&dir));
+            let vision = encoder
+                .get_mut()
+                .unwrap()
+                .as_mut()
+                .map_err(|_| anyhow::anyhow!("Visual model unavailable"))?;
+            match input {
+                Input::Image(p) => vision.image(p),
+                Input::Preview(bytes) => vision.preview(bytes),
+            }
         },
         |_, _| {},
         |done, total| report(stage(stage_name, done, total)),
-    )
+    );
+    if let Some(Err(err)) = encoder.into_inner() {
+        return Err(err);
+    }
+    result
 }
 
 pub fn database() -> Result<PathBuf> {
@@ -490,7 +502,11 @@ pub fn run(
                     Err(e) => return Err(e.context("Name search ready. Visual indexing failed")),
                 }
             }
-            let mut errors = indexed.failed + preview_errors + audio_errors + scene_errors;
+            let mut errors = indexed.failed
+                + preview_errors
+                + overview.failed_assets
+                + audio_errors
+                + scene_errors;
             for (enabled, speech, label) in [
                 (settings.ocr, false, "OCR"),
                 (settings.speech, true, "Speech"),
