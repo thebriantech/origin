@@ -98,5 +98,6 @@ The same index should answer a description like *a fishing boat passing under a 
 2. [Architecture proposal](docs/ARCHITECTURE.md) — index lifecycle, search, multilingual data and MCP.
 3. [Evaluation plan](docs/EVALUATION.md) — test corpus, quality metrics and performance budgets.
 4. [Desktop compatibility](docs/COMPATIBILITY.md) — Rust UI, target systems, software rendering and hardware tests.
+5. [Sound retrieval experiment](docs/SOUND.md) — compare CLAP and waveform matching in a standalone Python benchmark. The Rust CLI does not yet search audio content.
 
 The next experiments will test whether screenshot matching identifies the right shot among similar takes and whether the same desktop UI works with and without GPU acceleration.
