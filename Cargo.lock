@@ -2973,6 +2973,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "origin-player"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libloading 0.8.9",
+ "tempfile",
+]
+
+[[package]]
 name = "origin-vision"
 version = "0.1.0"
 dependencies = [
