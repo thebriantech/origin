@@ -8,7 +8,7 @@
 
 ## Run the prototype
 
-Install stable Rust with Cargo and put `ffmpeg` and `ffprobe` on your PATH. The fixture generator needs FFmpeg with `-display_rotation` and the standard test sources. Tested on Windows x64 with FFmpeg 9.1.
+Install stable Rust with Cargo, a C compiler for bundled SQLite, and put `ffmpeg` and `ffprobe` on your PATH. The fixture generator needs FFmpeg with `-display_rotation` and the standard test sources. The CLI has passed tests on [Windows x64 and Ubuntu x86-64](docs/COMPATIBILITY.md#cli-validation).
 
 From a fresh checkout, run these commands in the repository root.
 
@@ -67,4 +67,4 @@ The same index should answer a description like *a fishing boat passing under a 
 3. [Evaluation plan](docs/EVALUATION.md) — test corpus, quality metrics and performance budgets.
 4. [Desktop compatibility](docs/COMPATIBILITY.md) — Rust UI, target systems, software rendering and hardware tests.
 
-The first experiments test whether screenshot matching identifies the right shot among similar takes and whether the same desktop UI works with and without GPU acceleration. All platforms are targets pending testing.
+The next experiments will test whether screenshot matching identifies the right shot among similar takes and whether the same desktop UI works with and without GPU acceleration.

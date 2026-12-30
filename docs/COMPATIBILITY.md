@@ -1,6 +1,20 @@
 # Desktop compatibility plan
 
-**Status — proposed. No Origin desktop build or hardware combination has been validated yet.**
+**Status — CLI tested on Windows and Linux. Desktop rendering and hardware acceleration remain untested.**
+
+## CLI validation
+
+Results at commit `67ddc84` using synthetic media and the locked workspace dependencies.
+
+| OS | Rust | FFmpeg and ffprobe | Workspace tests | Formatting and Clippy |
+|---|---|---|---|---|
+| Windows x86-64 | 1.101.0 | 9.1 | 12 passed | Passed |
+| Ubuntu 24.04.4 LTS x86-64 | 1.95.0 | 6.1.1 | 12 passed | Passed |
+| macOS | — | — | Untested | Untested |
+
+To repeat the checks, run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`.
+
+The Ubuntu release build returned a 1200 ms preview for the 1050 ms variable-rate seek. A separate six-file sample included H.264/AAC video with a Vietnamese filename, two identical JPEGs, WebP, MP3 and FLAC. The CLI identified the two copies, ignored a directory symlink and skipped all six unchanged files on the second pass. The drive-disconnect tests simulate a path disappearing or being replaced. Physical hot-plug, large archives, the GUI and GPU inference require separate tests.
 
 Editors should be able to search, index, preview and reconnect drives without a dedicated GPU, a vendor SDK, Python or a local web server. A functioning OS desktop and display driver are still required. Start with [Iced](https://github.com/iced-rs/iced) because it offers [both renderers](https://docs.rs/iced_renderer/latest/src/iced_renderer/lib.rs.html) in one Rust UI. The prototype must demonstrate acceptable usability on integrated graphics and with software rendering.
 
