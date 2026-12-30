@@ -1,4 +1,6 @@
 mod ingest;
+mod search;
+mod synthetic;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
@@ -18,11 +20,17 @@ struct Cli {
 enum Command {
     /// Read real media into a new benchmark catalog and repeat the scan.
     Index(ingest::Args),
+    /// Create a synthetic SQLite catalog without touching any media files.
+    Generate(synthetic::Generate),
+    /// Benchmark exact search or filename filters with verified queries.
+    Search(search::Args),
 }
 
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Index(opts) => ingest::run(opts),
+        Command::Generate(opts) => synthetic::generate(opts),
+        Command::Search(opts) => search::run(opts),
     }
 }
 

@@ -17,3 +17,18 @@ The first pass starts with an empty catalog. Later passes reuse the index. Use `
 Each pass writes a checkpoint summary. `index.json` contains the combined report, including peak resident memory of this process on Windows and Linux, excluding FFmpeg subprocesses and GPU memory. Database bytes are measured after the pass. Keep catalogs, previews and logs private. Only share aggregate reports after review.
 
 For a mounted NAS or Nextcloud folder, keep the database on a local SSD and record mount type and sync state separately. Reading cloud placeholders can trigger full downloads. Measure local, mounted and already synchronized media separately. A short run cannot validate sustained transfers, disconnect recovery or a multi-terabyte archive.
+
+## Repeatable synthetic search
+
+```sh
+origin-bench generate --out /tmp/catalog --assets 10000 --vectors 100000 --seed 42
+origin-bench search /tmp/catalog --queries 20 --out /tmp/serial
+origin-bench search /tmp/catalog --kind name --queries 20 --out /tmp/names
+origin-bench search /tmp/catalog --queries 20 --concurrency 4 --out /tmp/stress
+```
+
+Each path is a separate directory. Use only `--assets N` to test name filtering without vectors. Use only `--vectors N` for N stills. When vectors outnumber assets, the generator distributes samples across synthetic videos. Set the workload explicitly when comparing systems. One million 768-dimensional float vectors alone take 2.86 GiB before SQLite pages, metadata, indexes and temporary space. The generator writes directly to a new SQLite database. Check free space before large runs.
+
+Search uses the production SQLite paths. A vector request generates a known stored query, times database opening, scoring and ranking, then checks the winning asset and sample. Name queries parse the desktop filter and stream the catalog without decoding thumbnails. Neither path measures model inference, GUI latency, indexing throughput or retrieval quality. The seed controls both generation and query selection. Synthetic self-matches only validate lookup correctness.
+
+The default is one serial warm-up, then 20 timed queries across one reader. Set `--warmup 0` for an unprimed first lookup. `--queries` is the total across readers. Throughput includes thread launch and result validation. Latency excludes those costs. `search.json` contains raw milliseconds and nearest-rank percentiles. With fewer than 100 samples P99 is the maximum, so increase the count for tail latency analysis.

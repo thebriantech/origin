@@ -49,3 +49,38 @@ fn real_rescan_reuses_catalog_and_frame_samples() {
     assert_eq!(fs::read(source).unwrap(), original);
     assert_eq!(fs::read_dir(&media).unwrap().count(), 1);
 }
+#[test]
+fn generated_catalog_searches_frames_and_names_with_multiple_readers() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = dir.path().join("run");
+    let gen_out = Command::new(BIN)
+        .args(["generate", "--assets", "7", "--vectors", "23", "--out"])
+        .arg(&run)
+        .output()
+        .unwrap();
+    assert!(gen_out.status.success(), "{gen_out:?}");
+    for kind in ["name", "vector"] {
+        let out = dir.path().join(kind);
+        let result = Command::new(BIN)
+            .arg("search")
+            .arg(&run)
+            .args([
+                "--queries",
+                "11",
+                "--concurrency",
+                "3",
+                "--kind",
+                kind,
+                "--out",
+            ])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let data: Value =
+            serde_json::from_slice(&fs::read(out.join("search.json")).unwrap()).unwrap();
+        assert_eq!(data["verified"], 11);
+        assert_eq!(data["samples_ms"].as_array().unwrap().len(), 11);
+        assert_eq!(data["workers"], 3);
+    }
+}
