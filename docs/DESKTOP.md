@@ -2,6 +2,10 @@
 
 The native Rust desktop uses Iced with tiny-skia and CPU inference. The MVP is a local test build for Windows x64. It does not require a GPU, a browser, Python or an account at runtime.
 
+## Appearance
+
+Use the sun or moon beside Origin or in the inspector to switch between dark and light. The app starts in dark mode and saves the choice in `Origin/appearance.txt` under the user's configuration folder. This setting applies across catalogs. Missing or unreadable preferences fall back to dark. UI smoke builds accept `ORIGIN_TEST_THEME=light` or `dark` to preview a theme without changing the saved choice.
+
 ## Try a local folder
 
 1. Launch `Origin.exe` in the test folder. Use **Add folder** to index a small folder of images, videos or sound effects. The optional **Load demo** button indexes the adjacent Demo folder on request.

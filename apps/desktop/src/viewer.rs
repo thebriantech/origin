@@ -128,12 +128,14 @@ impl App {
 
 impl Viewer {
     pub fn view<'a>(&'a self, app: &'a App) -> Element<'a, Msg> {
+        let p = app.appearance.palette();
         let title = self.path.file_name().unwrap_or_default().to_string_lossy();
         let path = library::display_path(&self.path);
         let header = row![
             app.action("Back", Msg::Back, false),
             text(short(&title, 47)).size(19),
             horizontal_space(),
+            app.theme_switch(),
             app.action("Copy path", Msg::Copy(path.clone()), false),
             app.action("Show file", Msg::Show(self.path.clone()), false)
         ]
@@ -148,15 +150,15 @@ impl Viewer {
                 .height(Fill)
                 .into()
         } else {
-            text("Loading preview…").color(DIM).into()
+            text("Loading preview…").color(p.dim).into()
         };
         let mut body = column![
             header,
-            text(short(&path, 103)).size(13).color(DIM),
+            text(short(&path, 103)).size(13).color(p.dim),
             container(content)
                 .center_x(Fill)
                 .center_y(Fill)
-                .style(|_| skin(PANEL))
+                .style(move |_| skin(p.panel))
         ]
         .spacing(15);
         if self.end > 1 {
@@ -167,7 +169,7 @@ impl Viewer {
                 .on_release(Msg::Seek);
             let play = button(text("Play 10 s"))
                 .padding([10, 15])
-                .style(|_, s| style(true, s))
+                .style(move |_, s| style(p, true, s))
                 .on_press_maybe(
                     (!app.playing && !self.pending)
                         .then(|| Msg::Play(self.path.clone(), self.cursor)),
@@ -194,11 +196,11 @@ impl Viewer {
         } else {
             ""
         };
-        container(body.push(text(short(note, 108)).color(DIM).size(14)))
+        container(body.push(text(short(note, 108)).color(p.dim).size(14)))
             .padding(24)
             .width(Fill)
             .height(Fill)
-            .style(|_| skin(BG))
+            .style(move |_| skin(p.bg))
             .into()
     }
 }

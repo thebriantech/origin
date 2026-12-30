@@ -1,4 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod appearance;
+use appearance::{Appearance, Palette};
 mod gallery;
 mod icons;
 mod imports;
@@ -8,7 +10,7 @@ mod viewer;
 use imports::{Control, Imports};
 
 use iced::{
-    Alignment, Color, Element, Fill, Font, Size, Task, Theme, border, color,
+    Alignment, Color, Element, Fill, Font, Size, Task, border,
     widget::{
         Column, Row, button, column, container, horizontal_space, image, row, scrollable, text,
         text_input, vertical_space,
@@ -19,12 +21,6 @@ use library::{Job, PAGE, Page, Visual};
 use std::path::PathBuf;
 
 const BRAND: &[u8] = include_bytes!("../../../assets/brand/origin.png");
-const BG: Color = color!(0x14151b);
-const PANEL: Color = color!(0x1c1e27);
-const TILE: Color = color!(0x282b37);
-const DIM: Color = color!(0xaab0c2);
-const ACCENT: Color = color!(0xbca9ff);
-
 fn main() -> iced::Result {
     #[cfg(windows)]
     if let Ok(exe) = std::env::current_exe()
@@ -109,9 +105,10 @@ fn main() -> iced::Result {
         } else {
             Font::DEFAULT
         })
-        .theme(|_| Theme::Dark)
+        .theme(|app| app.appearance.theme())
         .run_with(move || {
             let mut app = App {
+                appearance: Appearance::load(),
                 query: String::new(),
                 page: Page::default(),
                 mode: Mode::Scenes,
@@ -187,6 +184,7 @@ fn main() -> iced::Result {
 
 #[derive(Debug, Clone)]
 enum Msg {
+    ToggleTheme,
     Width(f32),
     Focus,
     Mode(Mode),
@@ -234,6 +232,7 @@ enum Msg {
 }
 
 struct App {
+    appearance: Appearance,
     mode: Mode,
     width: f32,
     query: String,
@@ -251,22 +250,22 @@ struct App {
     logo: image::Handle,
 }
 
-fn style(primary: bool, state: button::Status) -> button::Style {
+fn style(p: Palette, primary: bool, state: button::Status) -> button::Style {
     let bg = match (primary, state) {
-        (_, button::Status::Disabled) => color!(0x232731),
-        (true, button::Status::Hovered) => color!(0xd3c7ff),
-        (true, _) => ACCENT,
-        (_, button::Status::Hovered) => color!(0x393d50),
-        _ => TILE,
+        (_, button::Status::Disabled) => p.tile,
+        (true, button::Status::Hovered) => p.highlight,
+        (true, _) => p.accent,
+        (_, button::Status::Hovered) => p.hover,
+        _ => p.tile,
     };
     button::Style {
         background: Some(bg.into()),
         text_color: if state == button::Status::Disabled {
-            DIM
+            p.dim
         } else if primary {
-            BG
+            p.bg
         } else {
-            Color::WHITE
+            p.ink
         },
         border: border::rounded(8),
         ..Default::default()
@@ -377,6 +376,12 @@ impl App {
                 return text_input::focus(text_input::Id::new("query"));
             }
             Msg::Mode(_) => {}
+            Msg::ToggleTheme => {
+                if self.appearance.toggle().is_err() {
+                    self.message =
+                        "Theme changed for this session. Could not save preference.".into();
+                }
+            }
             Msg::Options => self.imports.expanded = !self.imports.expanded,
             Msg::Rescan => {
                 if self.imports.settings.monitor && !self.busy && self.imports.entries.is_empty() {
@@ -599,10 +604,11 @@ impl App {
     }
 
     fn action(&self, label: &str, msg: Msg, primary: bool) -> Element<'static, Msg> {
+        let p = self.appearance.palette();
         button(text(label.to_owned()).size(15))
             .padding([8, 14])
             .on_press_maybe((!self.busy).then_some(msg))
-            .style(move |_, s| style(primary, s))
+            .style(move |_, s| style(p, primary, s))
             .into()
     }
 
@@ -610,6 +616,7 @@ impl App {
         if let Some(v) = &self.viewer {
             return v.view(self);
         }
+        let p = self.appearance.palette();
         let side = self.sidebar();
         let search = self.search_bar();
         let header = self.gallery_header();
@@ -655,7 +662,7 @@ impl App {
                         vertical_space().height(48),
                         image(self.logo.clone()).width(72).height(72),
                         text(lead).size(26).font(gallery::bold()),
-                        text(tip).size(16).color(DIM).align_x(Alignment::Center),
+                        text(tip).size(16).color(p.dim).align_x(Alignment::Center),
                         actions,
                         vertical_space().height(48)
                     ]
@@ -663,19 +670,23 @@ impl App {
                     .align_x(Alignment::Center),
                 )
                 .center_x(Fill)
-                .style(|_| skin(PANEL)),
+                .style(move |_| skin(p.panel)),
             );
         }
         grid = self.results(grid);
         let mut status = Column::new().spacing(5);
         if let Some(progress) = &self.imports.progress {
-            status = status.push(text(&progress.label).size(14).color(ACCENT));
+            status = status.push(text(&progress.label).size(14).color(p.accent));
             if let Some(percent) = progress.percent {
                 status = status
                     .push(iced::widget::progress_bar(0.0..=100.0, f32::from(percent)).height(5));
             }
         } else if !self.imports.note.is_empty() {
-            status = status.push(text(short(&self.imports.note, 100)).size(13).color(ACCENT));
+            status = status.push(
+                text(short(&self.imports.note, 100))
+                    .size(13)
+                    .color(p.accent),
+            );
         }
         let content = column![
             search,
@@ -690,7 +701,7 @@ impl App {
                 .height(Fill),
             text(short(&self.message, 106))
                 .size(14)
-                .color(if self.busy { ACCENT } else { DIM })
+                .color(if self.busy { p.accent } else { p.dim })
         ]
         .spacing(12);
         container(row![
@@ -702,7 +713,7 @@ impl App {
         ])
         .width(Fill)
         .height(Fill)
-        .style(|_| skin(BG))
+        .style(move |_| skin(p.bg))
         .into()
     }
 }
@@ -718,6 +729,7 @@ mod tests {
             Job::Visual(Visual::Text("cat".into())),
         ] {
             let mut app = App {
+                appearance: Appearance::Dark,
                 query: "cat".into(),
                 mode: Mode::Scenes,
                 width: 1190.,

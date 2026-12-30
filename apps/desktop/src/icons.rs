@@ -5,6 +5,8 @@ use tiny_skia::{LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(super) enum Icon {
+    Sun,
+    Moon,
     Grid,
     Video,
     Photo,
@@ -27,10 +29,30 @@ pub(super) enum Icon {
 }
 
 impl Icon {
-    fn render(self, active: bool) -> Handle {
+    fn render(self, active: bool, light: bool) -> Handle {
         use Icon::*;
         let mut path = PathBuilder::new();
         let lines: &[&[u8]] = match self {
+            Sun => {
+                path.push_circle(12., 12., 4.);
+                &[
+                    &[12, 1, 12, 4],
+                    &[12, 20, 12, 23],
+                    &[1, 12, 4, 12],
+                    &[20, 12, 23, 12],
+                    &[4, 4, 6, 6],
+                    &[18, 18, 20, 20],
+                    &[4, 20, 6, 18],
+                    &[18, 6, 20, 4],
+                ]
+            }
+            Moon => {
+                path.move_to(10., 2.);
+                path.cubic_to(0., 5., 1., 21., 13., 21.);
+                path.cubic_to(17., 21., 20., 18., 22., 14.);
+                path.cubic_to(14., 17., 7., 10., 10., 2.);
+                &[]
+            }
             Grid => &[
                 &[3, 3, 10, 3, 10, 10, 3, 10, 3, 3],
                 &[14, 3, 21, 3, 21, 10, 14, 10, 14, 3],
@@ -128,7 +150,11 @@ impl Icon {
         }
         let mut pix = Pixmap::new(72, 72).unwrap();
         let mut paint = Paint::default();
-        let [r, g, b] = if active {
+        let [r, g, b] = if light && active {
+            [86, 53, 173]
+        } else if light {
+            [70, 77, 102]
+        } else if active {
             [194, 176, 255]
         } else {
             [194, 199, 215]
@@ -154,15 +180,15 @@ impl Icon {
         Handle::from_rgba(72, 72, rgba)
     }
 
-    pub(super) fn draw(self, size: u16, active: bool) -> image::Image<Handle> {
+    pub(super) fn draw(self, size: u16, active: bool, light: bool) -> image::Image<Handle> {
         thread_local! {
-            static CACHE: RefCell<HashMap<(Icon,bool),Handle>> = RefCell::default();
+            static CACHE: RefCell<HashMap<(Icon,bool,bool),Handle>> = RefCell::default();
         }
         let handle = CACHE.with(|icons| {
             icons
                 .borrow_mut()
-                .entry((self, active))
-                .or_insert_with(|| self.render(active))
+                .entry((self, active, light))
+                .or_insert_with(|| self.render(active, light))
                 .clone()
         });
         image::Image::new(handle).width(size).height(size)

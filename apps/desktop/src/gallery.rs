@@ -1,9 +1,8 @@
 use super::icons::Icon;
 use super::*;
+use iced::color;
 use iced::widget::{column, stack, tooltip};
 
-const SELECTED: Color = color!(0x36304e);
-const EDGE: Color = color!(0x373947);
 const SIDEBAR: f32 = 218.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,35 +43,35 @@ pub(super) fn bold() -> Font {
     }
 }
 
-fn quiet(state: button::Status, active: bool) -> button::Style {
-    let mut s = style(false, state);
+fn quiet(p: Palette, state: button::Status, active: bool) -> button::Style {
+    let mut s = style(p, false, state);
     s.background = match state {
-        button::Status::Hovered | button::Status::Pressed => Some(color!(0x333644).into()),
-        _ if active => Some(SELECTED.into()),
+        button::Status::Hovered | button::Status::Pressed => Some(p.hover.into()),
+        _ if active => Some(p.selected.into()),
         _ => None,
     };
     s.text_color = if active {
-        ACCENT
+        p.accent
     } else if state == button::Status::Disabled {
-        DIM
+        p.dim
     } else {
-        color!(0xe1e3ed)
+        p.ink
     };
     s
 }
 
-fn tool(icon: Icon, label: &'static str, msg: Option<Msg>) -> Element<'static, Msg> {
+fn tool(p: Palette, icon: Icon, label: &'static str, msg: Option<Msg>) -> Element<'static, Msg> {
     tooltip(
         button(
-            icon.draw(17, false)
+            icon.draw(17, false, p.light)
                 .opacity(if msg.is_some() { 1.0 } else { 0.35_f32 }),
         )
         .padding(7)
-        .style(|_, s| quiet(s, false))
+        .style(move |_, s| quiet(p, s, false))
         .on_press_maybe(msg),
         container(text(label).size(13))
             .padding([6, 10])
-            .style(|_| skin(TILE)),
+            .style(move |_| skin(p.tile)),
         tooltip::Position::Bottom,
     )
     .gap(10)
@@ -86,8 +85,19 @@ fn layout(width: f32) -> (usize, f32) {
     (count, height.clamp(120., 228.))
 }
 impl App {
+    pub(super) fn theme_switch(&self) -> Element<'static, Msg> {
+        let p = self.appearance.palette();
+        let (icon, label) = if p.light {
+            (Icon::Moon, "Switch to dark mode")
+        } else {
+            (Icon::Sun, "Switch to light mode")
+        };
+        tool(p, icon, label, Some(Msg::ToggleTheme))
+    }
+
     pub(super) fn sidebar(&self) -> Element<'_, Msg> {
-        let mut folders = self.imports.panel();
+        let p = self.appearance.palette();
+        let mut folders = self.imports.panel(p);
         for (path, status) in &self.page.roots {
             let name = path
                 .file_name()
@@ -99,22 +109,22 @@ impl App {
             folders = folders.push(
                 column![
                     row![
-                        Icon::Folder.draw(17, false),
+                        Icon::Folder.draw(17, false, p.light),
                         tooltip(
                             text(short(&name, 18)).size(14).width(Fill),
                             container(text(library::display_path(path)).size(13))
                                 .padding(8)
-                                .style(|_| skin(TILE)),
+                                .style(move |_| skin(p.tile)),
                             tooltip::Position::Right
                         )
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
                     row![
-                        text(status).size(12).color(DIM),
+                        text(status).size(12).color(p.dim),
                         horizontal_space(),
-                        tool(Icon::Refresh, "Refresh folder", refresh),
-                        tool(Icon::Remove, "Remove from library", remove)
+                        tool(p, Icon::Refresh, "Refresh folder", refresh),
+                        tool(p, Icon::Remove, "Remove from library", remove)
                     ]
                     .align_y(Alignment::Center)
                 ]
@@ -140,37 +150,39 @@ impl App {
             };
             nav = nav.push(
                 button(
-                    row![icon.draw(18, active), text(label).size(15)]
+                    row![icon.draw(18, active, p.light), text(label).size(15)]
                         .spacing(12)
                         .align_y(Alignment::Center),
                 )
                 .padding([9, 12])
                 .width(Fill)
-                .style(move |_, s| quiet(s, active))
+                .style(move |_, s| quiet(p, s, active))
                 .on_press_maybe((!self.busy).then_some(msg)),
             );
         }
         let link = |icon: Icon, label: &'static str, msg: Msg| {
             button(
-                row![icon.draw(18, false), text(label).size(14)]
+                row![icon.draw(18, false, p.light), text(label).size(14)]
                     .spacing(12)
                     .align_y(Alignment::Center),
             )
             .width(Fill)
             .padding([9, 12])
-            .style(|_, s| quiet(s, false))
+            .style(move |_, s| quiet(p, s, false))
             .on_press_maybe((!self.busy).then_some(msg))
         };
         let brand = row![
             image(self.logo.clone()).width(36).height(36),
-            text("Origin").font(bold()).size(26)
+            text("Origin").font(bold()).size(26),
+            horizontal_space(),
+            self.theme_switch()
         ]
         .spacing(10)
         .align_y(Alignment::Center);
         let add = button(
             container(
                 row![
-                    Icon::Import.draw(18, true),
+                    Icon::Import.draw(18, true, p.light),
                     text("Add folder").font(bold()).size(15)
                 ]
                 .spacing(10)
@@ -178,7 +190,7 @@ impl App {
             )
             .center_x(Fill),
         )
-        .style(|_, s| quiet(s, true))
+        .style(move |_, s| quiet(p, s, true))
         .padding(10)
         .on_press_maybe((!self.busy).then_some(Msg::Pick));
         let options = if self.imports.expanded {
@@ -191,7 +203,8 @@ impl App {
                 container(brand).padding([4, 8]),
                 add,
                 nav,
-                container(text("Source folders").size(14).font(bold()).color(DIM)).padding([0, 10]),
+                container(text("Source folders").size(14).font(bold()).color(p.dim))
+                    .padding([0, 10]),
                 scrollable(container(folders).padding([0, 9]).width(Fill)).height(Fill),
                 column![
                     link(Icon::Locate, "Find sound", Msg::PickSound),
@@ -203,51 +216,56 @@ impl App {
         .width(SIDEBAR)
         .height(Fill)
         .padding([18, 14])
-        .style(|_| container::Style {
-            background: Some(PANEL.into()),
+        .style(move |_| container::Style {
+            background: Some(p.panel.into()),
             ..Default::default()
         })
         .into()
     }
 
     pub(super) fn search_bar(&self) -> Element<'_, Msg> {
+        let p = self.appearance.palette();
         let input = text_input(self.mode.hint(), &self.query)
             .id(text_input::Id::new("query"))
             .on_input(Msg::Query)
             .on_submit(self.mode.submit())
             .size(16)
             .padding([11, 8])
-            .style(|theme, state| {
+            .style(move |theme, state| {
                 let mut s = text_input::default(theme, state);
-                s.background = TILE.into();
-                s.border = border::rounded(6).color(ACCENT).width(
+                s.background = p.field.into();
+                s.border = border::rounded(6).color(p.accent).width(
                     if matches!(state, text_input::Status::Focused) {
                         1.
                     } else {
                         0.
                     },
                 );
-                s.placeholder = DIM;
-                s.value = Color::WHITE;
-                s.selection = color!(0x514477);
+                s.placeholder = p.dim;
+                s.value = p.ink;
+                s.selection = p.selected;
                 s
             });
         let field = row![
-            Icon::Search.draw(20, false),
+            Icon::Search.draw(20, false, p.light),
             input,
             button(
-                row![Icon::Photo.draw(17, false), text("Use image").size(14)]
-                    .spacing(7)
-                    .align_y(Alignment::Center)
+                row![
+                    Icon::Photo.draw(17, false, p.light),
+                    text("Use image").size(14)
+                ]
+                .spacing(7)
+                .align_y(Alignment::Center)
             )
             .padding([7, 9])
-            .style(|_, s| quiet(s, false))
+            .style(move |_, s| quiet(p, s, false))
             .on_press_maybe((!self.busy).then_some(Msg::PickImage))
         ]
         .spacing(6)
         .align_y(Alignment::Center);
         #[cfg(windows)]
         let field = field.push(tool(
+            p,
             Icon::Paste,
             "Paste image (Ctrl+V)",
             (!self.busy).then_some(Msg::PasteImage),
@@ -256,9 +274,9 @@ impl App {
             container(field)
                 .padding([2, 10])
                 .width(Fill)
-                .style(|_| container::Style {
-                    border: border::rounded(10).width(1).color(EDGE),
-                    ..skin(TILE)
+                .style(move |_| container::Style {
+                    border: border::rounded(10).width(1).color(p.edge),
+                    ..skin(p.field)
                 }),
             button(
                 text(
@@ -272,7 +290,7 @@ impl App {
                 .size(15)
             )
             .padding([13, 24])
-            .style(|_, s| style(true, s))
+            .style(move |_, s| style(p, true, s))
             .on_press_maybe((!self.busy).then(|| self.mode.submit()))
         ]
         .spacing(12)
@@ -287,12 +305,12 @@ impl App {
             let active = mode == self.mode;
             tabs = tabs.push(
                 button(
-                    row![icon.draw(16, active), text(label).size(14)]
+                    row![icon.draw(16, active, p.light), text(label).size(14)]
                         .spacing(8)
                         .align_y(Alignment::Center),
                 )
                 .padding([7, 12])
-                .style(move |_, s| quiet(s, active))
+                .style(move |_, s| quiet(p, s, active))
                 .on_press_maybe((!self.busy).then_some(Msg::Mode(mode))),
             );
         }
@@ -300,6 +318,7 @@ impl App {
     }
 
     pub(super) fn gallery_header(&self) -> Element<'_, Msg> {
+        let p = self.appearance.palette();
         let title = match self.page.filter.as_deref() {
             Some("kind:video") => "Videos",
             Some("kind:image") => "Images",
@@ -334,18 +353,20 @@ impl App {
                     self.page.count
                 ))
                 .size(14)
-                .color(DIM),
+                .color(p.dim),
             );
         }
         if self.page.count > PAGE || self.page.offset > 0 {
             header = header
                 .push(tool(
+                    p,
                     Icon::Previous,
                     "Previous page",
                     (!self.busy && self.page.offset > 0)
                         .then(|| Msg::Browse(self.page.offset.saturating_sub(PAGE))),
                 ))
                 .push(tool(
+                    p,
                     Icon::Next,
                     "Next page",
                     (!self.busy && self.page.offset + PAGE < self.page.count)
@@ -370,6 +391,7 @@ impl App {
     }
 
     fn tile<'a>(&'a self, card: &'a library::Card, height: f32) -> Element<'a, Msg> {
+        let p = self.appearance.palette();
         let (icon, kind, play) = match card.kind.as_str() {
             "video" => (Icon::Video, "Video", true),
             "audio" => (Icon::Audio, "Audio", true),
@@ -381,7 +403,7 @@ impl App {
                 .height(height)
                 .content_fit(iced::ContentFit::Contain)
                 .into(),
-            None => container(icon.draw(38, true))
+            None => container(icon.draw(38, true, false))
                 .center_x(Fill)
                 .center_y(height)
                 .into(),
@@ -399,14 +421,14 @@ impl App {
         };
         let badge = container(
             row![
-                if play { Icon::Play } else { icon }.draw(13, false),
+                if play { Icon::Play } else { icon }.draw(13, false, false),
                 text(label).size(12).color(Color::WHITE)
             ]
             .align_y(Alignment::Center)
             .spacing(5),
         )
         .padding([3, 7])
-        .style(|_| container::Style {
+        .style(move |_| container::Style {
             border: border::rounded(5),
             background: Some(Color::from_rgba8(13, 14, 21, 0.89).into()),
             ..Default::default()
@@ -419,17 +441,17 @@ impl App {
             .width(Fill)
             .padding(0)
             .on_press_maybe(msg)
-            .style(|_, s| button::Style {
+            .style(move |_, s| button::Style {
                 background: Some(
                     if card.kind == "audio" {
-                        PANEL
+                        color!(0x1c1e27)
                     } else {
                         color!(0x0c0d12)
                     }
                     .into(),
                 ),
                 border: border::rounded(7)
-                    .color(ACCENT)
+                    .color(p.accent)
                     .width(if s == button::Status::Hovered {
                         1.5
                     } else {
@@ -447,11 +469,11 @@ impl App {
         let cap = ((height * 16. / 9. - 68.) / 8.3).clamp(17., 46.) as usize;
         let name = button(text(short(&name, cap)).font(bold()).size(15))
             .padding(0)
-            .style(|_, s| button::Style {
+            .style(move |_, s| button::Style {
                 text_color: if s == button::Status::Hovered {
-                    ACCENT
+                    p.accent
                 } else {
-                    color!(0xf1f2f8)
+                    p.ink
                 },
                 ..Default::default()
             })
@@ -463,14 +485,14 @@ impl App {
                     folder.rsplit(['/', '\\']).next().unwrap_or_default(),
                     cap + 3
                 ))
-                .color(DIM)
+                .color(p.dim)
                 .size(13)
             ]
             .spacing(3)
             .width(Fill),
             container(text(path.clone()).size(13))
                 .padding(8)
-                .style(|_| skin(TILE)),
+                .style(move |_| skin(p.tile)),
             tooltip::Position::Top,
         )
         .snap_within_viewport(true);
@@ -478,8 +500,9 @@ impl App {
             preview,
             row![
                 location,
-                tool(Icon::Copy, "Copy path", Some(Msg::Copy(path))),
+                tool(p, Icon::Copy, "Copy path", Some(Msg::Copy(path))),
                 tool(
+                    p,
                     Icon::Folder,
                     "Show file",
                     Some(Msg::Show(card.path.clone()))
@@ -491,9 +514,9 @@ impl App {
         if !card.detail.is_empty() {
             info = info.push(text(&card.detail).size(13).color(
                 if card.detail.starts_with("Similarity") {
-                    ACCENT
+                    p.accent
                 } else {
-                    DIM
+                    p.dim
                 },
             ));
         }

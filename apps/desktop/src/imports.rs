@@ -118,7 +118,7 @@ impl Imports {
         Ok(Task::run(rx, |m| m))
     }
 
-    pub fn panel(&self) -> Column<'_, Msg> {
+    pub fn panel(&self, p: Palette) -> Column<'_, Msg> {
         let mut list = Column::new().spacing(8);
         if self.expanded {
             let settings = self.settings;
@@ -137,7 +137,7 @@ impl Imports {
             }
             list = list.push(
                 iced::widget::column![
-                    text("Next import").size(13).color(ACCENT),
+                    text("Next import").size(13).color(p.accent),
                     setting!("1 hash worker", light),
                     setting!("Skip scene scan", quick),
                     setting!("Video sound", tracks),
@@ -162,7 +162,7 @@ impl Imports {
                 .to_string_lossy();
             let mut line = iced::widget::column![
                 text(short(&name, 20)).size(14),
-                text(&item.state).color(ACCENT).size(12),
+                text(&item.state).color(p.accent).size(12),
                 row![
                     button(text(caption).size(13)).on_press(Msg::Control(control)),
                     button(text("Cancel").size(13))
@@ -173,9 +173,14 @@ impl Imports {
             ]
             .spacing(5);
             if !item.detail.is_empty() {
-                line = line.push(text(short(&item.detail, 100)).size(12).color(DIM));
+                line = line.push(text(short(&item.detail, 100)).size(12).color(p.dim));
             }
-            list = list.push(container(line).width(Fill).padding(9).style(|_| skin(TILE)));
+            list = list.push(
+                container(line)
+                    .width(Fill)
+                    .padding(9)
+                    .style(move |_| skin(p.tile)),
+            );
         }
         list
     }
