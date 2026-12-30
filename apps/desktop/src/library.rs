@@ -35,6 +35,7 @@ pub enum Job {
 
 #[derive(Clone, Debug)]
 pub struct Card {
+    pub asset: Option<i64>,
     pub path: PathBuf,
     pub time: Option<u64>,
     pub duration: Option<String>,
@@ -254,6 +255,7 @@ pub fn run(
                     _ => None,
                 };
                 page.cards.push(Card {
+                    asset: Some(h.asset_id),
                     path: h.path,
                     duration: None,
                     time: (h.kind != "image").then_some(h.at_ms),
@@ -307,6 +309,7 @@ pub fn run(
                     Some(origin_media::Kind::Video)
                 );
                 page.cards.push(Card {
+                    asset: Some(hit.asset_id),
                     path: hit.path,
                     kind: if video { "video" } else { "audio" }.into(),
                     duration: None,
@@ -350,6 +353,7 @@ pub fn run(
                 } else {
                     None
                 },
+                asset: None,
                 path: track,
                 kind: if video {
                     "video".into()
@@ -423,6 +427,7 @@ pub fn run(
                     (&mut page.cards, "")
                 };
                 dest.push(Card {
+                    asset: Some(hit.asset_id),
                     path: hit.path,
                     preview,
                     kind: kind.into(),
@@ -626,6 +631,7 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
             }
         });
         let mut card = Card {
+            asset: row["asset_id"].as_i64(),
             path,
             time: None,
             duration,

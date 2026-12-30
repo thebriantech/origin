@@ -20,6 +20,10 @@ Use Ctrl+F to focus search. Ctrl+1 through Ctrl+4 select **Scenes**, **File name
 
 The gallery adapts from two to six columns. In the browser the play badge shows duration when available. For matched scenes, words and audio it shows the playback position instead. The filename opens the inspector. Hover over a shortened name to see the full path.
 
+### Video skimming
+
+Rest the pointer on a video thumbnail to cycle silently through up to 12 cached scene images. Move horizontally across it to choose a frame. The Preview badge shows the actual time. Click to audition that position or move off the thumbnail to restore the original match. Clicking the filename still opens the match. Skimming uses the local catalog only. Videos without cached scene JPEGs keep their normal thumbnail.
+
 ### Sound AI
 
 Place the [CLAP pack](SOUND.md) in `clap` beside the executable or set `ORIGIN_CLAP_DIR`. Refresh a folder to index standalone sounds. Choose **Sound AI**, type a description (English currently works best) and press Enter. Clear the field and click **Use sound** to pick a reference. Select a waveform to audition the matching window. Use **Find sound** for precise matching in a single file. Enable video audio under **Import options** or with `index-sounds --videos` in the CLI.

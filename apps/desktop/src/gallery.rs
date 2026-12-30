@@ -377,10 +377,10 @@ impl App {
     }
     pub(super) fn results<'a>(&'a self, mut grid: Column<'a, Msg>) -> Column<'a, Msg> {
         let (cols, height) = layout(self.width);
-        for chunk in self.page.cards.chunks(cols) {
+        for (row_index, chunk) in self.page.cards.chunks(cols).enumerate() {
             let mut line = Row::new().spacing(18);
-            for card in chunk {
-                line = line.push(self.tile(card, height));
+            for (i, card) in chunk.iter().enumerate() {
+                line = line.push(self.tile(card, height, row_index * cols + i));
             }
             for _ in chunk.len()..cols {
                 line = line.push(horizontal_space());
@@ -390,14 +390,15 @@ impl App {
         grid.padding(iced::Padding::ZERO.right(14))
     }
 
-    fn tile<'a>(&'a self, card: &'a library::Card, height: f32) -> Element<'a, Msg> {
+    fn tile<'a>(&'a self, card: &'a library::Card, height: f32, slot: usize) -> Element<'a, Msg> {
         let p = self.appearance.palette();
         let (icon, kind, play) = match card.kind.as_str() {
             "video" => (Icon::Video, "Video", true),
             "audio" => (Icon::Audio, "Audio", true),
             _ => (Icon::Photo, "Image", false),
         };
-        let media: Element<'_, Msg> = match &card.preview {
+        let skim = self.hover.show(slot);
+        let media: Element<'_, Msg> = match skim.map(|(_, h)| h).or(card.preview.as_ref()) {
             Some(h) => image(h.clone())
                 .width(Fill)
                 .height(height)
@@ -411,13 +412,18 @@ impl App {
         let at = card.time.unwrap_or_default();
         let inspect = || Msg::Inspect(card.path.clone(), at);
         let msg = if play {
-            (!self.busy && !self.playing).then(|| Msg::Play(card.path.clone(), at))
+            (!self.busy && !self.playing)
+                .then(|| Msg::Play(card.path.clone(), skim.map_or(at, |x| x.0)))
         } else {
             (!self.busy).then(inspect)
         };
-        let label = match card.time {
-            Some(ms) if play && self.page.filter.is_none() => clock(ms),
-            _ => card.duration.clone().unwrap_or_else(|| kind.to_owned()),
+        let label = if let Some((ms, _)) = skim {
+            format!("Preview  {}", clock(*ms))
+        } else {
+            match card.time {
+                Some(ms) if play && self.page.filter.is_none() => clock(ms),
+                _ => card.duration.clone().unwrap_or_else(|| kind.to_owned()),
+            }
         };
         let badge = container(
             row![
@@ -459,6 +465,17 @@ impl App {
                     }),
                 ..Default::default()
             });
+        let preview: Element<'_, Msg> = if card.kind == "video" && card.asset.is_some() {
+            let (cols, _) = layout(self.width);
+            let tile_width = (self.width - SIDEBAR - 62. + 18.) / cols as f32 - 18.;
+            iced::widget::mouse_area(preview)
+                .on_enter(Msg::EnterTile(slot))
+                .on_move(move |point| Msg::Skim(slot, point.x / tile_width))
+                .on_exit(Msg::LeaveTile(slot))
+                .into()
+        } else {
+            preview.into()
+        };
         let name = card.path.file_name().unwrap_or_default().to_string_lossy();
         let folder = card
             .path

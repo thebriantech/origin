@@ -6,6 +6,7 @@ mod icons;
 mod imports;
 use gallery::Mode;
 mod library;
+mod skim;
 mod viewer;
 use imports::{Control, Imports};
 
@@ -53,6 +54,7 @@ fn main() -> iced::Result {
     let application = iced::application("Origin   /   Media search", App::update, App::view);
     let application = application.subscription(|_app| {
         let mut events = vec![window::resize_events().map(|(_, size)| Msg::Width(size.width))];
+        events.extend(_app.hover.subscription(&_app.page));
         events.push(iced::event::listen_with(|event, _, _| {
             if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                 key, modifiers, ..
@@ -108,6 +110,7 @@ fn main() -> iced::Result {
         .theme(|app| app.appearance.theme())
         .run_with(move || {
             let mut app = App {
+                hover: Default::default(),
                 appearance: Appearance::load(),
                 query: String::new(),
                 page: Page::default(),
@@ -184,6 +187,11 @@ fn main() -> iced::Result {
 
 #[derive(Debug, Clone)]
 enum Msg {
+    EnterTile(usize),
+    LeaveTile(usize),
+    Skim(usize, f32),
+    Sheet(u64, skim::Frames),
+    Advance(u64),
     ToggleTheme,
     Width(f32),
     Focus,
@@ -232,6 +240,7 @@ enum Msg {
 }
 
 struct App {
+    hover: skim::Hover,
     appearance: Appearance,
     mode: Mode,
     width: f32,
@@ -308,6 +317,7 @@ impl App {
             Job::SoundSearch(_) | Job::Locate(..) => Mode::Sounds,
             _ => Mode::Scenes,
         };
+        self.hover.reset();
         self.page.begin(&job, &mut self.query);
         self.message = "Working…".into();
         let (mut tx, rx) = iced_futures::futures::channel::mpsc::channel(8);
@@ -357,6 +367,20 @@ impl App {
                 }
                 return iced::exit();
             }
+            Msg::EnterTile(slot) if !self.busy && self.viewer.is_none() => self.hover.enter(slot),
+            Msg::EnterTile(_) => {}
+            Msg::LeaveTile(slot) => self.hover.leave(slot),
+            Msg::Skim(slot, pos) => self.hover.scrub(slot, pos),
+            Msg::Sheet(id, frames) => {
+                let _ready = self.hover.ready(id, frames);
+                #[cfg(feature = "ui-smoke")]
+                if std::env::var_os("ORIGIN_TEST_HOVER").is_some() {
+                    assert!(_ready, "test clip requires cached frames");
+                    self.hover.scrub(0, 0.65);
+                    self.snapshot_pending = true;
+                }
+            }
+            Msg::Advance(id) => self.hover.advance(id),
             Msg::Width(width) => self.width = width,
             Msg::Focus if self.viewer.is_none() => {
                 return text_input::focus(text_input::Id::new("query"));
@@ -406,6 +430,7 @@ impl App {
                         && (self.page.title.is_empty()
                             || self.page.title == "All media" && self.page.offset == 0)
                     {
+                        self.hover.reset();
                         self.page = page;
                     } else {
                         self.page.roots = page.roots;
@@ -434,6 +459,10 @@ impl App {
                 }
                 #[cfg(feature = "ui-smoke")]
                 if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
+                    if std::env::var_os("ORIGIN_TEST_HOVER").is_some() {
+                        self.hover.enter(0);
+                        return Task::none();
+                    }
                     if std::env::var_os("ORIGIN_TEST_INSPECT").is_some()
                         && let Some(card) = self.page.cards.first()
                     {
@@ -452,7 +481,10 @@ impl App {
                 self.percent = progress.percent;
             }
             Msg::Back => self.viewer = None,
-            Msg::Inspect(p, t) => return self.inspect(p, t),
+            Msg::Inspect(p, t) => {
+                self.hover.reset();
+                return self.inspect(p, t);
+            }
             Msg::Decoded(id, result) => self.decoded(id, result),
             Msg::Scrub(ms) => self.scrub(ms),
             Msg::Seek => return self.seek(),
@@ -729,6 +761,7 @@ mod tests {
             Job::Visual(Visual::Text("cat".into())),
         ] {
             let mut app = App {
+                hover: Default::default(),
                 appearance: Appearance::Dark,
                 query: "cat".into(),
                 mode: Mode::Scenes,
@@ -738,6 +771,7 @@ mod tests {
                     cards: vec![library::Card {
                         path: "old.mp4".into(),
                         kind: "video".into(),
+                        asset: None,
                         time: Some(18701),
                         duration: None,
                         preview: None,
