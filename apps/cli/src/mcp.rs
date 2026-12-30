@@ -27,7 +27,7 @@ fn tools() -> Value {
         ),
         (
             "search_words",
-            "Find a literal OCR or spoken phrase",
+            "Find an OCR or spoken phrase. Prefix with ~ for semantic search",
             json!({"query":q,"limit":limit}),
             json!(["query"]),
         ),
@@ -168,8 +168,14 @@ impl Server<'_> {
                 );
             }
             "search_words" => {
-                for h in origin_index::words::search(self.db, query, limit)? {
-                    rows.push(json!({"asset_id":h.asset_id,"at_ms":h.at_ms,"source":h.source,"text":h.text}));
+                for h in origin_index::words::search(
+                    self.db,
+                    query,
+                    limit,
+                    origin_vision::language::MODEL,
+                    origin_vision::language::lazy(),
+                )? {
+                    rows.push(json!({"asset_id":h.asset_id,"at_ms":h.at_ms,"source":h.source,"text":h.text,"score":h.score}));
                 }
             }
             "search_sounds" => {

@@ -251,7 +251,7 @@ pub fn index(
                     }
                     let tx = db.transaction()?;
                     for (time, text) in lines {
-                        tx.prepare_cached("INSERT INTO words VALUES(?1,?2,?3,?4,?5)")?
+                        tx.prepare_cached("INSERT INTO words(asset,source,digest,at_ms,body) VALUES(?1,?2,?3,?4,?5)")?
                             .execute(params![id, source_name, digest, time, text])?;
                     }
                     tx.commit()?;
@@ -268,6 +268,69 @@ pub fn index(
     Ok(summary)
 }
 
+/// Store independent, resumable language vectors on the recognized rows.
+pub fn embed(
+    catalog: &Path,
+    root: &Path,
+    model: &str,
+    stop: &Stop,
+    mut encode: impl FnMut(&str) -> Result<Vec<f32>>,
+    mut progress: impl FnMut(usize, usize),
+) -> Result<usize> {
+    let root = root.canonicalize()?;
+    let mut writer = Writer::open(catalog)?;
+    let db = &mut writer.db;
+    let source: i64 = db.query_row(
+        "SELECT id FROM roots WHERE path=?1 AND identity=?2",
+        params![root.to_str(), identity(&root)?],
+        |r| r.get(0),
+    )?;
+    if !db
+        .prepare("SELECT 1 FROM pragma_table_info('words') WHERE name='embedding'")?
+        .exists([])?
+    {
+        let tx = db.transaction()?;
+        tx.execute_batch("ALTER TABLE words ADD COLUMN embedding BLOB; ALTER TABLE words ADD COLUMN encoder TEXT;")?;
+        tx.commit()?;
+    }
+    let pending = "FROM words w JOIN assets a ON a.id=w.asset AND a.sha256=w.digest
+        WHERE a.root_id=?1 AND a.state='ready' AND w.body<>'' AND w.encoder IS NOT ?2";
+    let total = db.query_row(
+        &format!("SELECT count(*) {pending}"),
+        params![source, model],
+        |r| r.get(0),
+    )?;
+    let mut count = 0;
+    let mut last = 0i64;
+    progress(count, total);
+    let mut select = db.prepare(&format!(
+        "SELECT w.rowid,w.body {pending} AND w.rowid>?3 ORDER BY w.rowid LIMIT 128"
+    ))?;
+    let mut save = db.prepare("UPDATE words SET embedding=?1,encoder=?2 WHERE rowid=?3")?;
+    loop {
+        stop.check()?;
+        let rows = select
+            .query_map(params![source, model, last], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if rows.is_empty() {
+            break;
+        }
+        for (id, body) in rows {
+            stop.check()?;
+            let vector = encode(&body)?;
+            crate::visual::check(&vector)?;
+            let blob: Vec<u8> = vector.into_iter().flat_map(f32::to_le_bytes).collect();
+            save.execute(params![blob, model, id])?;
+            last = id;
+            count += 1;
+            progress(count, total);
+        }
+    }
+    Ok(count)
+}
+
 #[derive(Serialize)]
 pub struct Hit {
     pub asset_id: i64,
@@ -276,10 +339,23 @@ pub struct Hit {
     pub source: String,
     pub at_ms: u64,
     pub text: String,
+    pub score: Option<f32>,
 }
 
-pub fn search(catalog: &Path, query: &str, limit: usize) -> Result<Vec<Hit>> {
-    let key = query.trim().to_lowercase();
+pub fn search(
+    catalog: &Path,
+    query: &str,
+    limit: usize,
+    model: &str,
+    mut encode: impl FnMut(&str) -> Result<Vec<f32>>,
+) -> Result<Vec<Hit>> {
+    let raw = query.trim();
+    let meaning = raw.strip_prefix('~').map(str::trim);
+    let literal = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(raw);
+    let key = meaning.unwrap_or(literal).to_lowercase();
     ensure!(
         !key.is_empty() && (1..=100).contains(&limit),
         "enter some words first"
@@ -289,28 +365,98 @@ pub fn search(catalog: &Path, query: &str, limit: usize) -> Result<Vec<Hit>> {
         db.table_exists(None, "words")?,
         "Enable OCR or speech indexing and refresh a source."
     );
-    let mut stmt=db.prepare("SELECT a.id,r.path,a.relative_path,json_extract(a.metadata,'$.kind'),w.source,w.at_ms,w.body
+    let (columns, vector) = if let Some(line) = meaning {
+        ensure!(
+            db.prepare("SELECT 1 FROM pragma_table_info('words') WHERE name='embedding'")?
+                .exists([])?
+                && db
+                    .prepare("SELECT 1 FROM words WHERE encoder=?1")?
+                    .exists([model])?,
+            "Refresh OCR or speech with the multilingual pack enabled."
+        );
+        let v = encode(line)?;
+        crate::visual::check(&v)?;
+        (",w.encoder,w.embedding", Some(v))
+    } else {
+        ("", None)
+    };
+    let mut stmt=db.prepare(&format!("SELECT a.id,r.path,a.relative_path,json_extract(a.metadata,'$.kind'),w.source,w.at_ms,w.body{columns}
         FROM words w JOIN assets a ON a.id=w.asset AND a.sha256=w.digest JOIN roots r ON a.root_id=r.id
-        WHERE a.state='ready' AND w.body<>'' ORDER BY w.asset,w.at_ms")?;
+        WHERE a.state='ready' AND w.body<>'' ORDER BY w.asset,w.at_ms"))?;
     let mut rows = stmt.query([])?;
-    let mut hits = Vec::new();
+    let mut hits = Vec::<Hit>::new();
     while let Some(row) = rows.next()? {
         let text: String = row.get(6)?;
-        if text.to_lowercase().contains(&key) {
-            hits.push(Hit {
-                asset_id: row.get(0)?,
-                path: Path::new(&row.get::<_, String>(1)?).join(row.get::<_, String>(2)?),
-                kind: row.get(3)?,
-                source: row.get(4)?,
-                at_ms: row.get(5)?,
-                text,
-            });
-            if hits.len() == limit {
+        let (pos, score) = if let Some(q) = &vector {
+            if row.get::<_, Option<String>>(7)?.as_deref() != Some(model) {
+                continue;
+            }
+            let blob = row
+                .get_ref(8)?
+                .as_blob()
+                .context("missing language vector")?;
+            ensure!(blob.len() == q.len() * 4, "invalid language vector");
+            let score = blob
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(q)
+                .map(|(a, b)| f32::from_le_bytes(*a) * b)
+                .sum::<f32>();
+            (
+                hits.partition_point(|h| h.score.unwrap_or_default() >= score),
+                Some(score),
+            )
+        } else if text.to_lowercase().contains(&key) {
+            (hits.len(), None)
+        } else {
+            continue;
+        };
+        if pos < limit {
+            hits.insert(
+                pos,
+                Hit {
+                    score,
+                    asset_id: row.get(0)?,
+                    path: Path::new(&row.get::<_, String>(1)?).join(row.get::<_, String>(2)?),
+                    kind: row.get(3)?,
+                    source: row.get(4)?,
+                    at_ms: row.get(5)?,
+                    text,
+                },
+            );
+            hits.truncate(limit);
+            if vector.is_none() && hits.len() == limit {
                 break;
             }
         }
     }
     Ok(hits)
+}
+
+#[test]
+fn exact_search_remains_independent_of_model_vectors() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = tmp.path().join("catalog.db");
+    let conn = rusqlite::Connection::open(&db)?;
+    conn.execute_batch(
+        r#"PRAGMA application_id=0x4f524947;
+    PRAGMA user_version=3;
+    CREATE TABLE words(asset,source,digest,at_ms,body,encoder,embedding);
+    CREATE TABLE roots(id,path);
+    CREATE TABLE assets(id,root_id,relative_path,metadata,sha256,state);
+    INSERT INTO roots VALUES(1,'media');
+    INSERT INTO assets VALUES(1,1,'test.wav','{"kind":"audio"}','abc','ready');
+    INSERT INTO words VALUES(1,'speech','abc',123,'Tiếng Việt','v1',X'0000803f00000000');
+    INSERT INTO words VALUES(1,'speech','abc',345,'Cat','v1',X'000000000000803f');"#,
+    )?;
+    let exact = search(&db, "\"TIẾNG Việt\"", 1, "none", |_| unreachable!())?;
+    assert_eq!(exact[0].at_ms, 123);
+    assert!(exact[0].score.is_none());
+    let ranked = search(&db, "~mèo", 1, "v1", |_| Ok(vec![0., 1.]))?;
+    assert_eq!(ranked[0].text, "Cat");
+    assert!(search(&db, "~mèo", 1, "other", |_| unreachable!()).is_err());
+    Ok(())
 }
 
 #[test]

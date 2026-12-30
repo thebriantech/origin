@@ -8,7 +8,7 @@ Build the CLI and point a trusted local client at the executable. The server spe
 
 - `library_status` returns counts and availability for up to 100 sources.
 - `search_media` accepts a query such as `kind:audio ext:wav bell`.
-- `search_words` returns recognized text and timestamps. `search_sounds` ranks semantic audio windows with a local CLAP pack under `ORIGIN_CLAP_DIR` or next to the SigLIP directory.
+- `search_words` returns recognized text and timestamps. Prefix with `~` to rank by meaning using the [optional multilingual pack](DESKTOP.md#import-options). `search_sounds` ranks semantic audio windows with a local CLAP pack under `ORIGIN_CLAP_DIR` or next to the SigLIP directory.
 - `search_scenes` takes a description and needs the local model. Rankings are raw cosine scores.
 - `search_similar` uses a stored vector for an asset ID and optional sample ID.
 - `get_media_metadata`, `get_video_segments` and `get_preview` accept catalog IDs. Use `after_ms` to continue listing video samples.

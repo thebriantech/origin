@@ -33,7 +33,7 @@ enum Action {
         #[arg(long)]
         speech: bool,
     },
-    /// Find exact phrases in recognized text or speech.
+    /// Search recognized text literally, or prefix a multilingual query with ~.
     SearchWords { query: String },
     /// Serve read-only media tools over MCP stdio.
     Mcp,
@@ -178,18 +178,35 @@ fn main() -> Result<()> {
     };
     match cli.command {
         Action::IndexWords { folder, speech } => {
+            let db = catalog()?;
             let summary = origin_index::words::index(
-                &catalog()?,
+                &db,
                 &folder,
                 speech,
                 &origin_index::Stop::default(),
                 |_, _| {},
             )?;
+            if origin_vision::language::directory()?.is_dir() {
+                origin_index::words::embed(
+                    &db,
+                    &folder,
+                    origin_vision::language::MODEL,
+                    &origin_index::Stop::default(),
+                    origin_vision::language::lazy(),
+                    |_, _| {},
+                )?;
+            }
             writeln!(out, "{}", serde_json::to_string(&summary)?)?;
             ensure!(summary.failed == 0, "recognition failed for some sources");
         }
         Action::SearchWords { query } => {
-            for hit in origin_index::words::search(&catalog()?, &query, 50)? {
+            for hit in origin_index::words::search(
+                &catalog()?,
+                &query,
+                50,
+                origin_vision::language::MODEL,
+                origin_vision::language::lazy(),
+            )? {
                 writeln!(out, "{}", serde_json::to_string(&hit)?)?;
             }
         }

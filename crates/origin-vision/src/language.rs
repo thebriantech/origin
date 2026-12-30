@@ -89,7 +89,12 @@ impl Encoder {
         );
         let mut pooled = [0f32; 768];
         // Dividing by the token count cancels out in the final normalization.
-        for (x, m) in values.chunks_exact(768).zip(tokens.get_attention_mask()) {
+        for (x, m) in values
+            .as_chunks::<768>()
+            .0
+            .iter()
+            .zip(tokens.get_attention_mask())
+        {
             if *m != 0 {
                 for (dst, v) in pooled.iter_mut().zip(x) {
                     *dst += v
@@ -98,7 +103,9 @@ impl Encoder {
         }
         let mut vec: Vec<f32> = self
             .weights
-            .chunks_exact(768)
+            .as_chunks::<768>()
+            .0
+            .iter()
             .map(|row| row.iter().zip(&pooled).map(|(a, b)| a * b).sum())
             .collect();
         let norm = vec.iter().map(|x| x * x).sum::<f32>().sqrt();

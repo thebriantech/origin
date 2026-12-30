@@ -228,7 +228,13 @@ pub fn run(
     match job {
         Job::Words(q) => {
             page.title = format!("Words matching “{q}”");
-            for h in origin_index::words::search(&db, &q, PAGE)? {
+            for h in origin_index::words::search(
+                &db,
+                &q,
+                PAGE,
+                origin_vision::language::MODEL,
+                origin_vision::language::lazy(),
+            )? {
                 let preview = match h.kind.as_str() {
                     "image" => photo(&h.path),
                     "video" => frame(&h.path, h.at_ms),
@@ -241,14 +247,19 @@ pub fn run(
                     preview,
                     detail: format!(
                         "{} · {}",
-                        h.source,
+                        h.score
+                            .map(|s| format!("{} {s:.2}", h.source))
+                            .unwrap_or(h.source),
                         h.text.chars().take(100).collect::<String>()
                     ),
                 });
             }
             page.count = page.cards.len();
-            page.note =
-                "Literal matches in local OCR and speech. Check the original wording.".into();
+            page.note = if q.trim().starts_with('~') {
+                "Ranked by meaning. Check the original wording.".into()
+            } else {
+                "Literal OCR and speech matches. Prefix with ~ for multilingual search.".into()
+            };
         }
         Job::SoundSearch(input) => {
             let dir = clap_dir()?;
@@ -491,6 +502,16 @@ pub fn run(
                     })?
                     .failed;
                 }
+            }
+            if (settings.ocr || settings.speech) && origin_vision::language::directory()?.is_dir() {
+                origin_index::words::embed(
+                    &db,
+                    &root,
+                    origin_vision::language::MODEL,
+                    stop,
+                    origin_vision::language::lazy(),
+                    |n, t| report(stage("Multilingual text", n, t)),
+                )?;
             }
             page.note = format!(
                 "{} indexed   ·   {} unchanged   ·   {errors} errors   ·   {vectors} visual encodings",
