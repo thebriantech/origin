@@ -870,9 +870,11 @@ name = "origin-media"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "image",
  "jpeg-encoder",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

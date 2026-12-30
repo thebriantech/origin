@@ -1,5 +1,6 @@
 //! Local metadata and thumbnail decoding, independent of the desktop UI.
 mod decode;
+pub mod matching;
 pub mod sampling;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};

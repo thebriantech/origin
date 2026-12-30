@@ -65,6 +65,24 @@ fn consume(
 }
 
 pub(crate) fn decode(path: &Path, visit: impl FnMut(&Pixels) -> Result<()>) -> Result<u64> {
+    stream(path, None, visit)
+}
+
+/// Seek once. Keep original presentation timestamps, even for VFR inputs.
+/// Apply the time and rate limits before resizing or transporting pixels.
+pub(crate) fn window(
+    path: &Path,
+    center_us: u64,
+    visit: impl FnMut(&Pixels) -> Result<()>,
+) -> Result<u64> {
+    stream(path, Some(center_us), visit)
+}
+
+fn stream(
+    path: &Path,
+    center_us: Option<u64>,
+    visit: impl FnMut(&Pixels) -> Result<()>,
+) -> Result<u64> {
     let mut cmd = Command::new("ffmpeg");
     cmd.args([
         "-hide_banner",
@@ -80,11 +98,40 @@ pub(crate) fn decode(path: &Path, visit: impl FnMut(&Pixels) -> Result<()>) -> R
         "-filter_threads",
         "1",
     ]);
+    let mut filters = String::new();
+    if let Some(center) = center_us {
+        let start = center.saturating_sub(8_000_000);
+        let end = center.saturating_add(8_000_001);
+        cmd.args([
+            "-ss",
+            &format!("{}.{:06}", start / 1_000_000, start % 1_000_000),
+        ]);
+        filters = format!(
+            "settb=AVTB,trim=start_pts={start}:end_pts={end},select='isnan(prev_selected_t)+gte(t-prev_selected_t,0.099)',"
+        );
+    }
+    filters.push_str("scale=224:224:force_original_aspect_ratio=decrease,format=rgb24,settb=AVTB,showinfo=checksum=0");
     super::local_input(&mut cmd, &std::path::absolute(path)?);
-    let mut child=cmd.args(["-map","0:V:0","-vf",
-        "scale=224:224:force_original_aspect_ratio=decrease,format=rgb24,settb=AVTB,showinfo=checksum=0",
-        "-fps_mode","passthrough","-threads","1","-c:v","ppm","-f","image2pipe","pipe:1"])
-        .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("cannot start ffmpeg")?;
+    let mut child = cmd
+        .args([
+            "-map",
+            "0:V:0",
+            "-vf",
+            &filters,
+            "-fps_mode",
+            "passthrough",
+            "-threads",
+            "1",
+            "-c:v",
+            "ppm",
+            "-f",
+            "image2pipe",
+            "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("cannot start ffmpeg")?;
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
     // Keep diagnostics draining while stdout is blocked. Pair frame indices
@@ -123,4 +170,38 @@ pub(crate) fn decode(path: &Path, visit: impl FnMut(&Pixels) -> Result<()>) -> R
         "FFmpeg failed or returned no frames: {diagnostic}"
     );
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn seek_window_preserves_playback_clock() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let file = tmp.path().join("offset.mp4");
+        ensure!(
+            Command::new("ffmpeg")
+                .args([
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=96x64:rate=4:duration=21",
+                    "-output_ts_offset",
+                    "5"
+                ])
+                .arg(&file)
+                .status()?
+                .success(),
+            "fixture"
+        );
+        let mut times = Vec::new();
+        window(&file, 10_000_000, |f| {
+            times.push(f.us);
+            Ok(())
+        })?;
+        assert_eq!(times, (8..=72).map(|i| i * 250_000).collect::<Vec<_>>());
+        Ok(())
+    }
 }
