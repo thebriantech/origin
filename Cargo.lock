@@ -2911,6 +2911,7 @@ name = "origin-desktop"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "clipboard-win",
  "dirs",
  "iced",
  "iced_futures",
@@ -2919,6 +2920,7 @@ dependencies = [
  "origin-media",
  "origin-vision",
  "rfd",
+ "tempfile",
  "windows-sys 0.61.2",
 ]
 

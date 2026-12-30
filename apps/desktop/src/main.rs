@@ -51,13 +51,27 @@ fn main() -> iced::Result {
     let rgba = logo.to_rgba8();
     let icon = window::icon::from_rgba(rgba.to_vec(), rgba.width(), rgba.height()).ok();
     let application = iced::application("Origin   /   Media search", App::update, App::view);
-    #[cfg(feature = "ui-smoke")]
-    let application = application.subscription(|app| {
-        if app.snapshot_pending {
-            window::frames().map(|_| Msg::Rendered)
-        } else {
-            iced::Subscription::none()
+    #[cfg(any(windows, feature = "ui-smoke"))]
+    let application = application.subscription(|_app| {
+        let mut events = Vec::new();
+        #[cfg(windows)]
+        events.push(iced::event::listen_with(|event, _, _| {
+            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key, modifiers, ..
+            }) = event
+                && modifiers.control()
+                && matches!(key.as_ref(), iced::keyboard::Key::Character("v" | "V"))
+                && clipboard_win::is_format_avail(clipboard_win::formats::CF_BITMAP)
+            {
+                return Some(Msg::PasteImage);
+            }
+            None
+        }));
+        #[cfg(feature = "ui-smoke")]
+        if _app.snapshot_pending {
+            events.push(window::frames().map(|_| Msg::Rendered));
         }
+        iced::Subscription::batch(events)
     });
     application
         .window(window::Settings {
@@ -141,6 +155,8 @@ enum Msg {
     Forget(PathBuf),
     ConfirmForget(PathBuf),
     ShowWeak,
+    #[cfg(windows)]
+    PasteImage,
     PickImage,
     PickSound,
     SearchAudio,
@@ -440,6 +456,8 @@ impl App {
                     },
                 );
             }
+            #[cfg(windows)]
+            Msg::PasteImage => return self.start(Job::Visual(Visual::Clipboard)),
             Msg::PickImage => {
                 self.busy = true;
                 return Task::perform(
@@ -556,6 +574,8 @@ impl App {
         ]
         .spacing(10)
         .align_y(Alignment::Center);
+        #[cfg(windows)]
+        let search = search.push(self.action("Paste", Msg::PasteImage, false));
         let title = if self.page.title.is_empty() {
             "Your library".to_owned()
         } else {

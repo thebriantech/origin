@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 pub enum Visual {
+    #[cfg(windows)]
+    Clipboard,
     Text(String),
     Image(PathBuf),
 }
@@ -71,6 +73,11 @@ impl Page {
         let title = match job {
             Job::SoundSearch(_) => "Sound search",
             Job::Locate(..) => "Find sound",
+            #[cfg(windows)]
+            Job::Visual(Visual::Clipboard) => {
+                query.clear();
+                "Clipboard image"
+            }
             Job::Visual(Visual::Image(_)) => "Image search",
             Job::Visual(Visual::Text(_)) => "Scene search",
             Job::Add(_) | Job::Forget(_) => "Updating library",
@@ -296,6 +303,20 @@ pub fn run(
                     page.title = format!("Scenes for “{q}”");
                     let v = origin_vision::Text::load(&dir)?.query(&q)?;
                     visual::search(&db, MODEL, &v, PAGE)?
+                }
+                #[cfg(windows)]
+                Visual::Clipboard => {
+                    let bytes: Vec<u8> = clipboard_win::get_clipboard(
+                        clipboard_win::formats::Bitmap,
+                    )
+                    .map_err(|_| anyhow::anyhow!("Copy a screenshot before pasting an image."))?;
+                    let temp = tempfile::tempdir()?;
+                    let path = temp.path().join("capture.png");
+                    image::load_from_memory_with_format(&bytes, image::ImageFormat::Bmp)?
+                        .save(&path)?;
+                    page.title = "Similar to clipboard image".into();
+                    let v = Vision::load(&dir)?.image(&path)?;
+                    visual::search_refined(&db, MODEL, &v, PAGE, &path)?
                 }
                 Visual::Image(path) => {
                     page.title = format!(

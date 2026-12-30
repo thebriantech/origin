@@ -8,6 +8,8 @@ publish.workspace = true
 ui-smoke = []
 
 [target.'cfg(windows)'.dependencies]
+clipboard-win = "5.5"
+tempfile = "3"
 windows-sys = { version = "0.61.2", features = ["Win32_System_Com", "Win32_UI_Shell_Common"] }
 
 [dependencies]
@@ -18,5 +20,5 @@ origin-index = { path = "../../crates/origin-index" }
 origin-media = { path = "../../crates/origin-media" }
 iced = { version = "0.13.1", default-features = false, features = ["tiny-skia", "image-without-codecs", "fira-sans"] }
 rfd = "0.15"
-image = { version = "0.25", default-features = false, features = ["jpeg","png","webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg","png","webp","bmp"] }
 iced_futures = { version = "0.13", features = ["thread-pool"] }
