@@ -1,6 +1,6 @@
 # Local visual retrieval
 
-The default `ORIGIN_DEVICE=auto` tries available ONNX providers in order (CUDA, DirectML, Core ML, OpenVINO GPU, ROCm), then CPU. Force a preference with `cuda`, `directml`, `coreml`, `openvino`, `rocm` or `cpu`. Each requires a compatible local runtime and driver. The portable Windows CPU package cannot enable hardware providers by itself. Registration and model initialization failures fall back to CPU. Unsupported graph operators may still run on CPU. `ORIGIN_THREADS` sets CPU intra-op threads per session (1–32, default 2).
+The default `ORIGIN_DEVICE=auto` tries available ONNX providers in order (CUDA, DirectML, Core ML, OpenVINO GPU, ROCm), then CPU. Force a preference with `cuda`, `directml`, `coreml`, `openvino`, `rocm` or `cpu`. Each requires a compatible local runtime and driver. The portable Windows CPU package cannot enable hardware providers by itself. Registration and model initialization failures fall back to CPU. Unsupported graph operators may still run on CPU. `ORIGIN_THREADS` sets CPU intra-op threads per session (1–32, default half of the available logical CPU count, rounded down and clamped to 1–6).
 
 Origin can rank local photos and sampled video scenes from a description or a saved image. Searches run locally without a network connection. The prototype returns candidates even if the true source is absent. Inspect the file and timestamp before using a result.
 
@@ -75,7 +75,7 @@ Test with `cargo test --locked -p origin-cli --test refine` and the model check 
 
 ## Baseline and tradeoffs
 
-The optional pack uses [SigLIP 2 Base](https://huggingface.co/google/siglip2-base-patch16-224) with [quantized ONNX encoders](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/tree/dedd1e35000301332db9d8d769b3c0f9d5af72ad) and two CPU inference threads. It applies image orientation, triangle resize to 224 × 224 and RGB normalization to [−1, 1] in NCHW order. The pinned tokenizer receives trimmed lowercased text directly, appends EOS and right-pads to 64 tokens. Longer queries fail. There is no translation, OCR or speech recognition.
+The optional pack uses [SigLIP 2 Base](https://huggingface.co/google/siglip2-base-patch16-224) with [quantized ONNX encoders](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/tree/dedd1e35000301332db9d8d769b3c0f9d5af72ad) with a shared visual session per desktop import. It applies image orientation, triangle resize to 224 × 224 and RGB normalization to [−1, 1] in NCHW order. The pinned tokenizer receives trimmed lowercased text directly, appends EOS and right-pads to 64 tokens. Longer queries fail. There is no translation, OCR or speech recognition.
 
 Origin stores the revision and preprocessing key with each 768-dimensional L2-normalized vector. The little-endian FP32 payload costs 3,072 bytes per image or frame before SQLite overhead. Search scans all matching vectors with exact dot products. Runtime increases with vector count. Every CLI call starts a new process, verifies files and loads the requested encoder. Larger libraries need separate throughput and latency testing.
 

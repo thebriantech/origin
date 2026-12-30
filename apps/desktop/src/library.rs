@@ -175,13 +175,13 @@ fn stage_counts_completed_files() {
 }
 
 fn embed(
+    encoder: &mut std::cell::OnceCell<Result<Vision>>,
     stage_name: &str,
     db: &Path,
     root: &Path,
     stop: &origin_index::Stop,
     report: &mut impl FnMut(Progress),
 ) -> Result<visual::Summary> {
-    let mut encoder = std::cell::OnceCell::new();
     let dir = models()?;
     let result = visual::embed_until(
         db,
@@ -203,8 +203,8 @@ fn embed(
         |_, _| {},
         |done, total| report(stage(stage_name, done, total)),
     );
-    if let Some(Err(err)) = encoder.into_inner() {
-        return Err(err);
+    if let Some(Err(err)) = encoder.get() {
+        anyhow::bail!("{err:#}");
     }
     result
 }
@@ -462,8 +462,16 @@ pub fn run(
                 report(stage("2 / 5   Previews · videos", n, total))
             })?;
             stop.check()?;
-            let overview = embed("3 / 5   Photos & previews", &db, &root, stop, &mut report)
-                .context("Name search ready. Visual indexing failed")?;
+            let mut encoder = std::cell::OnceCell::new();
+            let overview = embed(
+                &mut encoder,
+                "3 / 5   Photos & previews",
+                &db,
+                &root,
+                stop,
+                &mut report,
+            )
+            .context("Name search ready. Visual indexing failed")?;
             let mut audio_errors = 0;
             let clap = clap_dir()?;
             if clap.is_dir() {
@@ -506,7 +514,14 @@ pub fn run(
                 )?;
                 scene_errors = sampled.failed;
                 stop.check()?;
-                match embed("5 / 5   Scene vectors", &db, &root, stop, &mut report) {
+                match embed(
+                    &mut encoder,
+                    "5 / 5   Scene vectors",
+                    &db,
+                    &root,
+                    stop,
+                    &mut report,
+                ) {
                     Ok(stats) => {
                         vectors += stats.encoded;
                         scene_errors += stats.failed_assets;

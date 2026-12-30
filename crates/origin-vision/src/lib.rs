@@ -35,6 +35,17 @@ fn verify(path: &Path, expected: &str) -> Result<()> {
     Ok(())
 }
 
+fn default_threads(logical: usize) -> usize {
+    (logical / 2).clamp(1, 6)
+}
+
+#[test]
+fn cpu_budget_leaves_room_for_the_desktop() {
+    assert_eq!(default_threads(1), 1);
+    assert_eq!(default_threads(8), 4);
+    assert_eq!(default_threads(24), 6);
+}
+
 fn session(path: &Path, expected: &str) -> Result<Session> {
     verify(path, expected)?;
     let runtime = env::var_os("ORT_DYLIB_PATH")
@@ -50,7 +61,9 @@ fn session(path: &Path, expected: &str) -> Result<Session> {
         .ok()
         .map(|s| s.parse::<usize>())
         .transpose()?
-        .unwrap_or(2);
+        .unwrap_or_else(|| {
+            default_threads(std::thread::available_parallelism().map_or(4, usize::from))
+        });
     ensure!(
         (1..=32).contains(&threads),
         "ORIGIN_THREADS must be 1 to 32"

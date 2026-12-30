@@ -44,10 +44,14 @@ fn inventory(db: &Path) -> Result<Value> {
     Ok(groups)
 }
 
-fn encode(db: &Path, dir: &Path) -> Result<(Value, usize)> {
+fn encode(
+    db: &Path,
+    dir: &Path,
+    model: &mut std::cell::OnceCell<Result<Vision>>,
+) -> Result<(Value, usize)> {
     let t = Instant::now();
     let mut load = Duration::ZERO;
-    let mut model = std::cell::OnceCell::new();
+
     let stats = visual::embed(
         db,
         origin_vision::MODEL,
@@ -70,8 +74,8 @@ fn encode(db: &Path, dir: &Path) -> Result<(Value, usize)> {
         },
         |_, _| {},
     )?;
-    if let Some(Err(e)) = model.into_inner() {
-        return Err(e);
+    if let Some(Err(e)) = model.get() {
+        anyhow::bail!("{e:#}");
     }
     Ok((
         json!({"elapsed_ms":ms(t.elapsed()),"load_ms":ms(load),"counts":stats}),
@@ -95,6 +99,7 @@ fn pass(args: &Args, root: &Path, db: &Path) -> Result<(Value, usize)> {
         "probe_hash_commit_ms":ms(processing),"counts":stats,
         "effective_mib_s":(stats.bytes_hashed>0 && !processing.is_zero()).then_some(stats.bytes_hashed as f64/1048576./processing.as_secs_f64())}});
     let stop = Stop::default();
+    let mut model = std::cell::OnceCell::new();
     if args.posters || args.scenes || args.vision_dir.is_some() {
         let t = Instant::now();
         let failures = origin_index::posters::generate(root, db, &stop, |_, _| {})?;
@@ -102,7 +107,7 @@ fn pass(args: &Args, root: &Path, db: &Path) -> Result<(Value, usize)> {
         errors += failures;
     }
     if let Some(dir) = &args.vision_dir {
-        let (report, n) = encode(db, dir)?;
+        let (report, n) = encode(db, dir, &mut model)?;
         row["overview"] = report;
         errors += n;
     }
@@ -142,7 +147,7 @@ fn pass(args: &Args, root: &Path, db: &Path) -> Result<(Value, usize)> {
         row["sampling"] = json!({"elapsed_ms":ms(t.elapsed()),"counts":stats});
         errors += stats.failed;
         if let Some(dir) = &args.vision_dir {
-            let (report, n) = encode(db, dir)?;
+            let (report, n) = encode(db, dir, &mut model)?;
             row["scenes"] = report;
             errors += n;
         }
