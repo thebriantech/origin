@@ -56,12 +56,24 @@ fn rank_once_per_source_resume_and_invalidate() -> anyhow::Result<()> {
         &db,
         "test",
         |i| {
-            assert!(matches!(i, Input::Image(_)));
-            Ok(vec![0.6, 0.8])
+            Ok(if matches!(i, Input::Image(_)) {
+                vec![0.6, 0.8]
+            } else {
+                vec![1., 0.]
+            })
         },
         |_, e| panic!("{e}"),
     )?;
-    assert_eq!((initial.encoded, initial.unsampled_videos), (1, 1));
+    assert_eq!((initial.encoded, initial.unsampled_videos), (2, 1));
+    let initial_top = query()?.remove(0);
+    assert_eq!(
+        (
+            initial_top.asset_id,
+            initial_top.at_ms,
+            initial_top.sample_id
+        ),
+        (id, Some(0), None)
+    );
     let sample = |budget| {
         sampling::run(&root, &db, Mode::Fixed(500), budget, true, |_, e| {
             panic!("{e}")

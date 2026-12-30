@@ -128,6 +128,7 @@ fn stage_counts_completed_files() {
 }
 
 fn embed(
+    stage_name: &str,
     db: &Path,
     root: &Path,
     stop: &origin_index::Stop,
@@ -145,7 +146,7 @@ fn embed(
             Input::Preview(bytes) => vision.preview(bytes),
         },
         |_, _| {},
-        |done, total| report(stage("4 / 4   Visual index · files", done, total)),
+        |done, total| report(stage(stage_name, done, total)),
     )
 }
 
@@ -239,6 +240,9 @@ pub fn run(
                 let preview = if let Some(ms) = hit.at_ms {
                     match hit.sample_id {
                         Some(id) => cached(&db, id),
+                        None if ms == 0 => origin_index::posters::get(&db, hit.asset_id)?
+                            .and_then(|bytes| image::load_from_memory(&bytes).ok().map(handle))
+                            .or_else(|| frame(&hit.path, ms)),
                         None => frame(&hit.path, ms),
                     }
                 } else {
@@ -276,7 +280,7 @@ pub fn run(
             let indexed = origin_index::index_until(&root, &db, workers, false, stop, |stats| {
                 if stats.discovery_complete {
                     report(stage(
-                        "1 / 4   Metadata · files",
+                        "1 / 5   Metadata · files",
                         stats.indexed + stats.skipped + stats.failed,
                         stats.discovered,
                     ));
@@ -288,8 +292,11 @@ pub fn run(
                 }
             })?;
             let preview_errors = origin_index::posters::generate(&root, &db, stop, |n, total| {
-                report(stage("2 / 4   Previews · videos", n, total))
+                report(stage("2 / 5   Previews · videos", n, total))
             })?;
+            stop.check()?;
+            let overview = embed("3 / 5   Photos & previews", &db, &root, stop, &mut report)
+                .context("Name search ready. Visual indexing failed")?;
             report("Sampling video frames…".into());
             stop.check()?;
             let sampled = sampling::run_until(
@@ -303,7 +310,7 @@ pub fn run(
                 },
                 stop,
                 |_, _| {},
-                |done, total| report(stage("3 / 4   Sampling · videos", done, total)),
+                |done, total| report(stage("4 / 5   Sampling · videos", done, total)),
             )?;
             page.note = format!(
                 "{} indexed   ·   {} unchanged   ·   {} errors",
@@ -312,10 +319,11 @@ pub fn run(
                 indexed.failed + sampled.failed + preview_errors
             );
             stop.check()?;
-            match embed(&db, &root, stop, &mut report) {
+            match embed("5 / 5   Scene vectors", &db, &root, stop, &mut report) {
                 Ok(stats) => page.note.push_str(&format!(
                     "   ·   {} vectors   ·   {} visual errors",
-                    stats.encoded, stats.failed_assets
+                    stats.encoded + overview.encoded,
+                    stats.failed_assets
                 )),
                 Err(e) => return Err(e.context("Name search ready. Visual indexing failed")),
             }

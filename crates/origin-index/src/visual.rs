@@ -58,10 +58,6 @@ impl Asset {
         stats: &mut Summary,
         stop: &crate::Stop,
     ) -> Result<()> {
-        if self.video && self.policy.is_none() {
-            stats.unsampled_videos += 1;
-            return Ok(());
-        }
         let mut exists = db.prepare_cached(
             "SELECT 1 FROM visual_vectors WHERE model=?1 AND asset_id=?2 AND ifnull(sample_id,0)=?3")?;
         let mut cached = |id: i64| -> Result<bool> {
@@ -69,11 +65,18 @@ impl Asset {
             stats.skipped += usize::from(found);
             Ok(found)
         };
+        // Keep the poster searchable until the first scene vector has committed.
         let mut insert = db.prepare_cached("INSERT INTO visual_vectors(asset_id,sample_id,digest,model,vector) VALUES(?1,?2,?3,?4,?5)")?;
+        let mut retire_cover = self.video && self.policy.is_some();
         let mut save = |sample: Option<i64>, v: Vec<f32>| -> Result<()> {
             check(&v)?;
             let blob: Vec<u8> = v.into_iter().flat_map(f32::to_le_bytes).collect();
             insert.execute(params![self.id, sample, self.digest, model, blob])?;
+            if retire_cover {
+                retire_cover = false;
+                db.prepare_cached("DELETE FROM visual_vectors WHERE asset_id=?1 AND model=?2 AND sample_id IS NULL")?
+                    .execute(params![self.id,model])?;
+            }
             stats.encoded += 1;
             Ok(())
         };
@@ -83,6 +86,19 @@ impl Asset {
                 let v = encode(Input::Image(&self.path))?;
                 self.unchanged()?;
                 save(None, v)?;
+            }
+            return Ok(());
+        }
+        if self.policy.is_none() {
+            stats.unsampled_videos += 1;
+            if !cached(0)? && db.table_exists(None, "posters")? {
+                let cover: Option<Vec<u8>> = db
+                    .prepare_cached("SELECT png FROM posters WHERE asset_id=?1 AND digest=?2")?
+                    .query_row(params![self.id, self.digest], |r| r.get(0))
+                    .optional()?;
+                if let Some(bytes) = cover {
+                    save(None, encode(Input::Preview(&bytes))?)?;
+                }
             }
             return Ok(());
         }
@@ -275,7 +291,7 @@ fn rank(db: &Connection, model: &str, query: &[f32], limit: usize) -> Result<Vec
         "run embed before search"
     );
     let mut stmt = db.prepare(
-        "SELECT v.asset_id,v.vector,v.sample_id,s.pts_us,a.root_id,r.path,a.relative_path
+        "SELECT v.asset_id,v.vector,v.sample_id,CASE WHEN v.sample_id IS NULL AND json_extract(a.metadata,'$.kind')='video' THEN 0 ELSE s.pts_us END,a.root_id,r.path,a.relative_path
          FROM visual_vectors v JOIN assets a ON a.id=v.asset_id AND a.sha256=v.digest
          JOIN roots r ON r.id=a.root_id LEFT JOIN samples s ON s.id=v.sample_id
          WHERE v.model=?1 AND a.state='ready' ORDER BY v.asset_id,ifnull(v.sample_id,0)",
