@@ -13,6 +13,7 @@ tempfile = "3"
 windows-sys = { version = "0.61.2", features = ["Win32_System_Com", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+iced = { version = "0.13.1", default-features = false, features = ["advanced"] }
 tempfile = "3"
 
 [dependencies]

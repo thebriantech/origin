@@ -23,6 +23,10 @@ pub(super) enum Icon {
     Scene,
     Words,
     Play,
+    PlaySolid,
+    Pause,
+    Rewind,
+    Forward,
     Locate,
     Previous,
     Next,
@@ -130,6 +134,19 @@ impl Icon {
                 &[3, 20, 12, 20],
             ],
             Play => &[&[6, 4, 19, 12, 6, 20, 6, 4]],
+            PlaySolid => &[&[6, 3, 21, 12, 6, 21, 6, 3]],
+            Pause => &[&[8, 5, 8, 19], &[16, 5, 16, 19]],
+            Rewind | Forward => {
+                let x = |v: f32| if self == Forward { 24. - v } else { v };
+                path.move_to(x(9.), 4.);
+                path.cubic_to(x(16.), 1., x(22.), 6., x(22.), 13.);
+                path.cubic_to(x(22.), 25., x(2.), 25., x(2.), 13.);
+                path.line_to(x(2.), 10.);
+                path.move_to(x(12.), 1.);
+                path.line_to(x(8.), 4.);
+                path.line_to(x(12.), 7.);
+                &[]
+            }
             Locate => {
                 path.push_circle(10., 10., 7.5);
                 &[
@@ -150,7 +167,9 @@ impl Icon {
         }
         let mut pix = Pixmap::new(72, 72).unwrap();
         let mut paint = Paint::default();
-        let [r, g, b] = if light && active {
+        let [r, g, b] = if matches!(self, PlaySolid | Pause | Rewind | Forward) {
+            [255, 255, 255]
+        } else if light && active {
             [86, 53, 173]
         } else if light {
             [70, 77, 102]
@@ -161,18 +180,18 @@ impl Icon {
         };
         paint.set_color_rgba8(r, g, b, 255);
         let stroke = Stroke {
-            width: 1.8,
+            width: if self == Pause { 4. } else { 1.8 },
             line_cap: LineCap::Round,
             line_join: LineJoin::Round,
             ..Default::default()
         };
-        pix.stroke_path(
-            &path.finish().unwrap(),
-            &paint,
-            &stroke,
-            Transform::from_scale(3., 3.),
-            None,
-        );
+        let path = path.finish().unwrap();
+        let transform = Transform::from_scale(3., 3.);
+        if self == PlaySolid {
+            pix.fill_path(&path, &paint, tiny_skia::FillRule::Winding, transform, None);
+        } else {
+            pix.stroke_path(&path, &paint, &stroke, transform, None);
+        }
         let mut rgba = pix.take();
         for pixel in rgba.as_chunks_mut::<4>().0 {
             pixel[..3].copy_from_slice(&[r, g, b]);

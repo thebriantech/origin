@@ -5,6 +5,7 @@ use origin_player::{Control, Options, Player};
 #[derive(Debug, Clone, Copy)]
 pub enum Action {
     Toggle,
+    VideoHover(bool),
     SeekBy(i64),
     Mute,
     Volume(u8),
@@ -52,13 +53,16 @@ impl App {
             return Task::none();
         };
         match action {
+            Action::VideoHover(inside) => {
+                v.pointer_activity = inside.then(std::time::Instant::now);
+            }
             Action::Escape if !v.fullscreen => return self.close_viewer(),
             Action::Fullscreen | Action::Escape => {
                 v.fullscreen = !v.fullscreen;
                 return fullscreen(v.fullscreen);
             }
             Action::SeekBy(delta) if v.end > 1 => {
-                let to = v.cursor.saturating_add_signed(delta);
+                let to = v.cursor.saturating_add_signed(delta).min(v.end - 1);
                 return self.update(Msg::Jump(to));
             }
             Action::Mute | Action::Volume(_) => {
@@ -110,7 +114,12 @@ impl App {
                             v.error = None;
                             v.paused = false;
                             let id = self.preview_id;
-                            return Task::run(rx, move |_| Msg::Transport(Action::Tick(id)));
+                            let ticks = Task::run(rx, move |_| Msg::Transport(Action::Tick(id)));
+                            #[cfg(feature = "ui-smoke")]
+                            if std::env::var("ORIGIN_TEST_OVERLAY").as_deref() == Ok("fullscreen") {
+                                return Task::batch([ticks, self.transport(Action::Fullscreen)]);
+                            }
+                            return ticks;
                         }
                         Err(e) => v.playback_error = Some(e.to_string()),
                     }
@@ -155,8 +164,14 @@ impl App {
                         && ((target == "end" && v.ended)
                             || (!v.paused && target.parse::<u64>().is_ok_and(|t| v.cursor >= t)))
                     {
-                        player.send(Control::Pause(true));
-                        v.paused = true;
+                        let overlay = std::env::var("ORIGIN_TEST_OVERLAY");
+                        if overlay.as_deref() != Ok("playing") {
+                            player.send(Control::Pause(true));
+                            v.paused = true;
+                        }
+                        if overlay.is_ok() {
+                            v.pointer_activity = Some(std::time::Instant::now());
+                        }
                         self.snapshot_pending = true;
                     }
                 }

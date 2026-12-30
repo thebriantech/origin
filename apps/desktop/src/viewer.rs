@@ -1,5 +1,7 @@
 #[path = "transport.rs"]
 mod transport;
+#[path = "video_controls.rs"]
+mod video_controls;
 use super::*;
 use crate::details::Details;
 use anyhow::{Context, Result, ensure};
@@ -161,6 +163,7 @@ pub struct Viewer {
     ended: bool,
     muted: bool,
     fullscreen: bool,
+    pointer_activity: Option<std::time::Instant>,
     playback_error: Option<String>,
     origin: u64,
     details_open: bool,
@@ -184,6 +187,7 @@ impl App {
             ended: false,
             muted: false,
             fullscreen: false,
+            pointer_activity: None,
             playback_error: None,
             path,
             origin: at,
@@ -378,6 +382,21 @@ impl Viewer {
             .center_x(Fill)
             .center_y(Fill)
             .style(move |_| skin(surface));
+        let canvas: Element<'_, Msg> = if self
+            .clip
+            .as_ref()
+            .and_then(|clip| clip.source.as_ref())
+            .is_some_and(|source| source.kind == Kind::Video)
+        {
+            video_controls::surface(
+                canvas.into(),
+                self.pointer_activity,
+                self.paused,
+                self.end > 1,
+            )
+        } else {
+            canvas.into()
+        };
         let mut stage = row![canvas].spacing(16).height(Fill);
         if !self.fullscreen
             && self.details_open
