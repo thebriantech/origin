@@ -67,6 +67,7 @@ fn main() -> iced::Result {
                 query: String::new(),
                 page: Page::default(),
                 busy: false,
+                playing: false,
                 message: String::new(),
                 logo: library::handle(logo),
             };
@@ -111,6 +112,8 @@ enum Msg {
     Pick,
     Add(PathBuf),
     Show(PathBuf),
+    Play(PathBuf, u64),
+    Played(Result<(), String>),
     Copy(String),
     Progress(String),
     Done(Result<Page, String>),
@@ -123,6 +126,7 @@ struct App {
     query: String,
     page: Page,
     busy: bool,
+    playing: bool,
     message: String,
     logo: image::Handle,
 }
@@ -237,6 +241,23 @@ impl App {
             Msg::Copy(s) => {
                 self.message = "Path copied".into();
                 return iced::clipboard::write(s);
+            }
+            Msg::Play(path, ms) => {
+                self.playing = true;
+                self.message =
+                    "Previewing up to 10 seconds   ·   Press Q in the player to stop".into();
+                return Task::perform(
+                    async move { library::play(&path, ms).map_err(|e| format!("{e:#}")) },
+                    Msg::Played,
+                );
+            }
+            Msg::Played(result) => {
+                self.playing = false;
+                if let Err(e) = result {
+                    self.message = e;
+                } else if self.message.starts_with("Previewing") {
+                    self.message = self.page.note.clone();
+                }
             }
             Msg::Show(path) => {
                 if let Err(e) = library::reveal(&path) {
@@ -431,11 +452,32 @@ impl App {
                         .height(122)
                         .content_fit(iced::ContentFit::Contain)
                         .into(),
-                    None => container(text(card.kind.to_uppercase()).size(20).color(ACCENT))
-                        .center_x(Fill)
-                        .center_y(122)
-                        .into(),
+                    None => container(
+                        text(if card.kind == "audio" {
+                            "Listen".to_string()
+                        } else {
+                            card.kind.to_uppercase()
+                        })
+                        .size(20)
+                        .color(ACCENT),
+                    )
+                    .center_x(Fill)
+                    .center_y(122)
+                    .into(),
                 };
+                let preview: Element<'_, Msg> =
+                    if card.kind == "audio" || card.kind == "video" {
+                        button(preview)
+                            .width(Fill)
+                            .padding(0)
+                            .on_press_maybe((!self.playing).then(|| {
+                                Msg::Play(card.path.clone(), card.time.unwrap_or_default())
+                            }))
+                            .style(|_, s| style(false, s))
+                            .into()
+                    } else {
+                        preview
+                    };
                 let name = card.path.file_name().unwrap_or_default().to_string_lossy();
                 let path = card.path.display().to_string();
                 let label = card
@@ -446,7 +488,13 @@ impl App {
                     preview,
                     text(short(&name, 26)).size(15),
                     row![
-                        text(label).size(13).color(ACCENT),
+                        text(if card.kind == "video" {
+                            format!("Play  {label}")
+                        } else {
+                            label
+                        })
+                        .size(13)
+                        .color(ACCENT),
                         horizontal_space(),
                         button(text("Copy").size(13))
                             .on_press(Msg::Copy(path))

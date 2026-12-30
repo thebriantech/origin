@@ -310,6 +310,96 @@ fn cached(db: &Path, id: i64) -> Option<Handle> {
     Some(handle(image::load_from_memory(&bytes).ok()?))
 }
 
+pub fn play(path: &Path, ms: u64) -> Result<()> {
+    use std::process::{Command, Stdio};
+    ensure!(path.is_file(), "Reconnect the drive or refresh the folder.");
+    let mut decode = Command::new("ffmpeg");
+    let mut player = Command::new("ffplay");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        decode.creation_flags(0x08000000);
+        player.creation_flags(0x08000000);
+    }
+    // FFplay alone can seek to a much earlier keyframe. Trim in the decoder
+    // first, including 400 ms of context before the leading transient.
+    let start = ms.saturating_sub(400);
+    let seek = format!("{}.{:03}", start / 1000, start % 1000);
+    let mut child = decode
+        .args([
+            "-v",
+            "error",
+            "-nostdin",
+            "-ss",
+            &seek,
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "mov,mp4,m4a,3gp,3g2,mj2,wav,mp3,flac",
+            "-i",
+        ])
+        .arg(path)
+        .args([
+            "-t",
+            "10",
+            "-map",
+            "0:V:0?",
+            "-map",
+            "0:a:0?",
+            "-map_metadata",
+            "-1",
+            "-vf",
+            "fps=25,scale=720:480:force_original_aspect_ratio=decrease:force_divisible_by=2",
+            "-c:v",
+            "mpeg4",
+            "-threads",
+            "2",
+            "-q:v",
+            "3",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "pcm_s16le",
+            "-ac",
+            "2",
+            "-f",
+            "nut",
+            "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("Cannot launch FFmpeg")?;
+    let status = player
+        .args([
+            "-hide_banner",
+            "-v",
+            "error",
+            "-autoexit",
+            "-window_title",
+            "Origin preview",
+            "-volume",
+            "55",
+            "-protocol_whitelist",
+            "pipe",
+            "-f",
+            "nut",
+            "-i",
+            "pipe:0",
+        ])
+        .stdin(child.stdout.take().context("No preview pipe")?)
+        .status();
+    // Closing the player early must also stop a decoder blocked on output.
+    if child.try_wait()?.is_none() {
+        let _ = child.kill();
+    }
+    child.wait()?;
+    ensure!(
+        status.context("Cannot launch FFplay")?.success(),
+        "Cannot play this file. Check the audio device and codec."
+    );
+    Ok(())
+}
+
 pub fn reveal(path: &Path) -> Result<()> {
     ensure!(path.is_file(), "Reconnect the drive or refresh the folder.");
     #[cfg(windows)]
