@@ -130,6 +130,9 @@ enum Msg {
     Query(String),
     Search,
     Names,
+    Filter(&'static str),
+    Forget(PathBuf),
+    ConfirmForget(PathBuf),
     ShowWeak,
     PickImage,
     PickSound,
@@ -346,7 +349,38 @@ impl App {
                 self.busy = false;
                 return self.imports.update(Control::Add(p));
             }
+            Msg::ConfirmForget(root) => {
+                self.query.clear();
+                return self.start(Job::Forget(root));
+            }
             _ if self.busy => {}
+            Msg::Filter(kind) => {
+                self.query = format!("kind:{kind}");
+                return self.start(Job::Browse(self.query.clone(), 0));
+            }
+            Msg::Forget(root) if self.imports.entries.is_empty() => {
+                self.busy = true;
+                return Task::perform(
+                    async move {
+                        let desc = format!(
+                            "Remove {} and its cached index from Origin? Original files will stay on disk.",
+                            library::display_path(&root)
+                        );
+                        let choice = rfd::MessageDialog::new()
+                            .set_title("Remove source")
+                            .set_description(desc)
+                            .set_buttons(rfd::MessageButtons::YesNo)
+                            .show();
+                        if choice == rfd::MessageDialogResult::Yes {
+                            Msg::ConfirmForget(root)
+                        } else {
+                            Msg::Cancel
+                        }
+                    },
+                    |m| m,
+                );
+            }
+            Msg::Forget(_) => self.message = "Finish or cancel imports first.".into(),
             Msg::ShowWeak => {
                 self.page.cards.append(&mut self.page.weak);
                 self.page.count = self.page.cards.len();
@@ -420,20 +454,29 @@ impl App {
                 .file_name()
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy();
-            folders = folders.push(
-                button(
-                    column![
-                        text(short(&name, 20)).size(15),
-                        text(status).size(13).color(DIM),
-                        text("Refresh").size(13).color(ACCENT)
-                    ]
-                    .spacing(3),
+            folders = folders
+                .push(
+                    button(
+                        column![
+                            text(short(&name, 20)).size(15),
+                            text(status).size(13).color(DIM),
+                            text("Refresh").size(13).color(ACCENT)
+                        ]
+                        .spacing(3),
+                    )
+                    .width(Fill)
+                    .padding(12)
+                    .style(|_, s| style(false, s))
+                    .on_press_maybe((!self.busy).then(|| Msg::Add(path.clone()))),
                 )
-                .width(Fill)
-                .padding(12)
-                .style(|_, s| style(false, s))
-                .on_press_maybe((!self.busy).then(|| Msg::Add(path.clone()))),
-            );
+                .push(
+                    button(text("Remove from library").size(12))
+                        .style(button::text)
+                        .on_press_maybe(
+                            (!self.busy && self.imports.entries.is_empty())
+                                .then(|| Msg::Forget(path.clone())),
+                        ),
+                );
         }
         let side = container(
             column![
@@ -445,6 +488,18 @@ impl App {
                 .align_y(Alignment::Center),
                 self.action("+   Add folder", Msg::Pick, true),
                 self.action("All media", Msg::All, false),
+                row![
+                    button(text("Video").size(13))
+                        .on_press(Msg::Filter("video"))
+                        .style(button::secondary),
+                    button(text("Image").size(13))
+                        .on_press(Msg::Filter("image"))
+                        .style(button::secondary),
+                    button(text("Audio").size(13))
+                        .on_press(Msg::Filter("audio"))
+                        .style(button::secondary)
+                ]
+                .spacing(5),
                 self.action("Find sound", Msg::PickSound, false),
                 text("SOURCE FOLDERS").size(12).color(DIM),
                 scrollable(folders).height(Fill),
@@ -453,7 +508,7 @@ impl App {
                     .text_size(13)
                     .on_toggle(Msg::Light)
             ]
-            .spacing(24),
+            .spacing(15),
         )
         .width(224)
         .height(Fill)

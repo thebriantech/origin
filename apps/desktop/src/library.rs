@@ -20,6 +20,7 @@ pub enum Job {
     Locate(PathBuf, PathBuf),
     Visual(Visual),
     Add(PathBuf),
+    Forget(PathBuf),
     Browse(String, usize),
 }
 
@@ -65,7 +66,7 @@ impl Page {
             Job::Locate(..) => "Find sound",
             Job::Visual(Visual::Image(_)) => "Image search",
             Job::Visual(Visual::Text(_)) => "Scene search",
-            Job::Add(_) => "Updating library",
+            Job::Add(_) | Job::Forget(_) => "Updating library",
             Job::Browse(..) => "Your library",
         };
         if matches!(
@@ -274,6 +275,11 @@ pub fn run(
                 "Ranked candidates   ·   Review the source before using a match.".into()
             };
         }
+        Job::Forget(root) => {
+            origin_index::catalog::forget(&db, &root)?;
+            page.note = "Folder removed from the catalog. Originals kept.".into();
+            browse(&db, &mut page, String::new(), 0)?;
+        }
         Job::Add(root) => {
             std::fs::create_dir_all(db.parent().unwrap())?;
             report("Reading file metadata…".into());
@@ -353,8 +359,8 @@ pub fn run(
 }
 
 fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
-    let key = q.trim().to_lowercase();
-    page.title = if key.is_empty() {
+    let filter = origin_index::catalog::Filter::parse(&q)?;
+    page.title = if q.trim().is_empty() {
         "All media".into()
     } else {
         format!("Files matching “{}”", q.trim())
@@ -362,13 +368,11 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
     page.filter = Some(q);
     page.offset = offset;
     origin_index::list(db, false, |row| {
-        if row["state"] != "ready" {
+        if !filter.matches(&row) {
             return Ok(());
         }
         let relative = row["relative_path"].as_str().context("Missing path")?;
-        if !relative.to_lowercase().contains(&key) {
-            return Ok(());
-        }
+
         page.count += 1;
         if page.count <= offset || page.cards.len() >= PAGE {
             return Ok(());
@@ -378,12 +382,23 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
             .as_str()
             .unwrap_or("file")
             .to_owned();
+        let meta = &row["metadata"];
+        let mut info = vec![format!(
+            "{:.1} MiB",
+            row["bytes"].as_u64().unwrap_or_default() as f64 / 1048576.
+        )];
+        if let Some(h) = meta["video"]["height"].as_u64() {
+            info.push(format!("{}×{h}", meta["video"]["width"]));
+        }
+        if let Some(ms) = meta["duration_ms"].as_u64() {
+            info.push(format!("{}:{:02}", ms / 60000, ms / 1000 % 60));
+        }
         let mut card = Card {
             path,
             time: None,
             preview: None,
             kind,
-            detail: String::new(),
+            detail: info.join(" · "),
         };
         if card.kind == "video" {
             let id = row["asset_id"].as_i64().context("Missing asset id")?;

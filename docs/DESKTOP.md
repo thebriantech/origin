@@ -10,6 +10,10 @@ The native Rust desktop uses Iced with tiny-skia and CPU inference. The MVP is a
 4. **Find sound** asks for a WAV, FLAC or MP3 reference (20 ms to 10 s), then one recording or video. It scans the first audio track and displays at most one candidate above a correlation threshold of 0.35. It works without indexing that file. Speech and background sounds can cause misses and false matches. See [the experiment](SOUND.md#overlapping-soundtrack-experiment).
 5. Click **Play**, the video thumbnail or **Listen** to play up to ten seconds in FFplay, beginning 400 ms before the result if possible. Press Q in the player to stop. Hover over the folder name to read the full directory. **Copy** copies the full source path. **Show** selects the file in Explorer. **All media** returns to browsing.
 
+### File filters
+
+Pick Video, Image or Audio, then combine filters in **File name**. For example, `kind:video ext:mp4 min:5 max:90 height:1080 intro` finds MP4 paths containing “intro” lasting 5 to 90 seconds with a minimum stored height of 1080 pixels. Use **Remove from library** after the queue is empty to forget a source and its cached data without touching originals.
+
 ### Managing imports
 
 Each catalog has a private SQLite queue beside it with the suffix `.jobs`. Only one window owns that queue. Imports run one folder at a time. **Pause** retains the job across restarts. **Resume** rechecks the source, skips unchanged media and continues from completed files and committed vectors. It can repeat part of the current clip. **Cancel** removes the job and keeps completed data. Closing the app leaves active work queued for the next launch. Reconnect an unavailable drive and choose **Retry**. **1 hash worker** reduces concurrent metadata work for the next import from two workers to one.

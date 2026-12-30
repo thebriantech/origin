@@ -77,5 +77,17 @@ fn pause_resume_and_read_while_indexing() -> anyhow::Result<()> {
     )?;
     assert_eq!((s.encoded, s.skipped), (1, 1));
     assert_eq!(visual::search(&db, "t", &[1.], 10)?.len(), 2);
+    let canonical = a.canonicalize()?;
+    let offline = tmp.path().join("offline");
+    fs::rename(&a, &offline)?;
+    origin_index::catalog::forget(&db, &canonical)?;
+    assert!(offline.join("one.png").exists());
+    assert!(visual::search(&db, "t", &[1.], 10)?.is_empty());
+    let mut count = 0;
+    list(&db, false, |_| {
+        count += 1;
+        Ok(())
+    })?;
+    assert_eq!(count, 1);
     Ok(())
 }
