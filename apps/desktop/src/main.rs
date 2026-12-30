@@ -48,7 +48,16 @@ fn main() -> iced::Result {
     let logo = ::image::load_from_memory(BRAND).unwrap().thumbnail(96, 96);
     let rgba = logo.to_rgba8();
     let icon = window::icon::from_rgba(rgba.to_vec(), rgba.width(), rgba.height()).ok();
-    iced::application("Origin   /   Media search", App::update, App::view)
+    let application = iced::application("Origin   /   Media search", App::update, App::view);
+    #[cfg(feature = "ui-smoke")]
+    let application = application.subscription(|app| {
+        if app.snapshot_pending {
+            window::frames().map(|_| Msg::Rendered)
+        } else {
+            iced::Subscription::none()
+        }
+    });
+    application
         .window(window::Settings {
             icon,
             size: Size::new(1110., 730.),
@@ -74,6 +83,8 @@ fn main() -> iced::Result {
                 playing: false,
                 message: String::new(),
                 percent: None,
+                #[cfg(feature = "ui-smoke")]
+                snapshot_pending: false,
                 logo: library::handle(logo),
             };
             let job = Job::Browse(String::new(), 0);
@@ -125,6 +136,8 @@ enum Msg {
     Done(Result<Page, String>),
     Cancel,
     #[cfg(feature = "ui-smoke")]
+    Rendered,
+    #[cfg(feature = "ui-smoke")]
     Snapshot(window::Screenshot),
 }
 
@@ -136,6 +149,8 @@ struct App {
     demo: Option<PathBuf>,
     message: String,
     percent: Option<u8>,
+    #[cfg(feature = "ui-smoke")]
+    snapshot_pending: bool,
     logo: image::Handle,
 }
 
@@ -212,6 +227,13 @@ impl App {
     fn update(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
             #[cfg(feature = "ui-smoke")]
+            Msg::Rendered => {
+                if std::mem::take(&mut self.snapshot_pending) {
+                    return window::get_latest()
+                        .then(|id| window::screenshot(id.unwrap()).map(Msg::Snapshot));
+                }
+            }
+            #[cfg(feature = "ui-smoke")]
             Msg::Snapshot(shot) => {
                 if let Some(path) = std::env::var_os("ORIGIN_SNAPSHOT") {
                     let file = std::fs::File::create_new(path).unwrap();
@@ -242,8 +264,8 @@ impl App {
                 }
                 #[cfg(feature = "ui-smoke")]
                 if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
-                    return window::get_latest()
-                        .then(|id| window::screenshot(id.unwrap()).map(Msg::Snapshot));
+                    // A fast job can finish before Iced has rendered its result page.
+                    self.snapshot_pending = true;
                 }
                 return scrollable::snap_to(
                     scrollable::Id::new("gallery"),
@@ -640,6 +662,8 @@ mod tests {
                 demo: None,
                 message: String::new(),
                 percent: None,
+                #[cfg(feature = "ui-smoke")]
+                snapshot_pending: false,
                 logo: image::Handle::from_rgba(1, 1, vec![0; 4]),
             };
             let _ = app.update(Msg::Cancel);
