@@ -1,6 +1,6 @@
 # Short sound retrieval experiment
 
-O-09 is a standalone CPU benchmark in [Python](../benchmarks/sound.py). The Rust CLI can catalog audio files. The experimental Rust command `origin locate-sound reference.wav track.mp4` uses first differences and normalized correlation, scanning the first audio stream in overlapping blocks. It returns at most one candidate with a score of at least 0.35. The CLI does not yet run CLAP.
+O-09 is a standalone CPU benchmark in [Python](../benchmarks/sound.py). The Rust CLI can catalog audio files. The experimental Rust command `origin locate-sound reference.wav track.mp4` uses first differences and normalized correlation, scanning the first audio stream in overlapping blocks. It returns at most one candidate with a score of at least 0.35. The native CLAP index accepts the pinned unfused ONNX export from the reproduction instructions. After metadata indexing, run `origin index-sounds FOLDER --db library.db --model-dir models/clap`. Add `--videos` to also process video tracks. Use `origin search-sounds --db library.db --model-dir models/clap --text "click"` or replace the text option with `--audio click.wav`. Each non-silent ten-second window is indexed independently. Query audio uses the first ten seconds. The timestamps are window starts and the ranking keeps one best window per source. For precise reference timing use locate-sound. The benchmark below is for the Python prototype.
 
 ## Results
 

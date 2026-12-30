@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod posters;
 pub mod queue;
 pub mod sampling;
+pub mod sounds;
 mod store;
 pub mod visual;
 

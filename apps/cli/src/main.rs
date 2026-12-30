@@ -29,6 +29,21 @@ struct Cli {
 enum Action {
     /// Serve read-only media tools over MCP stdio.
     Mcp,
+    /// Index CLAP audio windows for one registered folder. Include video tracks only on request.
+    IndexSounds {
+        folder: PathBuf,
+        #[arg(long)]
+        videos: bool,
+    },
+    /// Rank CLAP windows from a text description or reference sound.
+    SearchSounds {
+        #[arg(long, required_unless_present = "audio", conflicts_with = "audio")]
+        text: Option<String>,
+        #[arg(long)]
+        audio: Option<PathBuf>,
+        #[arg(long,default_value_t=10,value_parser=clap::value_parser!(u32).range(1..=100))]
+        limit: u32,
+    },
     /// Find a candidate timestamp for a short sound in a video or recording.
     LocateSound { reference: PathBuf, track: PathBuf },
     /// Encode all indexed images and sampled video frames, skipping completed work.
@@ -160,6 +175,37 @@ fn main() -> Result<()> {
             io::stdin().lock(),
             &mut out,
         )?,
+        Action::IndexSounds { folder, videos } => {
+            let mut audio = origin_vision::clap::Audio::load(&model_dir()?)?;
+            let summary = origin_index::sounds::index(
+                &catalog()?,
+                &folder,
+                origin_vision::clap::MODEL,
+                videos,
+                &origin_index::Stop::default(),
+                |pcm| audio.encode(pcm),
+                |_, _| {},
+            )?;
+            writeln!(out, "{}", serde_json::to_string(&summary)?)?;
+            ensure!(summary.failed == 0, "sound decoding failures");
+        }
+        Action::SearchSounds { text, audio, limit } => {
+            let dir = model_dir()?;
+            let vector = match (text, audio) {
+                (Some(q), None) => origin_vision::clap::text(&dir, &q)?,
+                (None, Some(path)) => origin_vision::clap::Audio::load(&dir)?
+                    .encode(&origin_media::audio::excerpt(&path, 0)?)?,
+                _ => anyhow::bail!("choose one sound query"),
+            };
+            for hit in origin_index::sounds::search(
+                &catalog()?,
+                origin_vision::clap::MODEL,
+                &vector,
+                limit as usize,
+            )? {
+                writeln!(out, "{}", serde_json::to_string(&hit)?)?;
+            }
+        }
         Action::LocateSound { reference, track } => {
             let hit = origin_media::audio::locate(&reference, &track)?;
             writeln!(out, "{}", json!({"track":track, "candidate": hit}))?;

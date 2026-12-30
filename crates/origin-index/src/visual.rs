@@ -21,7 +21,7 @@ pub struct Summary {
     pub failed_assets: usize,
 }
 
-fn check(v: &[f32]) -> Result<()> {
+pub(crate) fn check(v: &[f32]) -> Result<()> {
     let norm = v.iter().map(|x| x * x).sum::<f32>();
     ensure!((norm - 1.).abs() < 0.001, "expected a finite unit vector");
     Ok(())
