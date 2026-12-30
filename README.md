@@ -10,6 +10,10 @@
 
 Use the [Windows test guide](docs/DESKTOP.md) to build and launch the native Iced app. Add local folders, search by description, image or file name, locate a reference sound in one track and preview timed hits.
 
+## Measure performance
+
+The [benchmark suite](docs/BENCHMARK.md) measures real indexing and repeat scans in an isolated catalog. It also generates deterministic SQLite workloads for filename filters, exact vector search and concurrent readers. Compare results in an offline HTML report.
+
 ## Run the CLI
 
 Install stable Rust with Cargo, a C compiler for bundled SQLite, and put `ffmpeg` and `ffprobe` on your PATH. The fixture generator needs FFmpeg with `-display_rotation` and the standard test sources. The CLI has passed tests on [Windows x64 and Ubuntu x86-64](docs/COMPATIBILITY.md#cli-validation).

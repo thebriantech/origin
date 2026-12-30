@@ -48,6 +48,20 @@ fn real_rescan_reuses_catalog_and_frame_samples() {
     assert_eq!(passes[1]["sampling"]["counts"]["skipped"], 1);
     assert_eq!(fs::read(source).unwrap(), original);
     assert_eq!(fs::read_dir(&media).unwrap().count(), 1);
+    let page = dir.path().join("report.html");
+    assert!(
+        Command::new(BIN)
+            .arg("report")
+            .arg(out)
+            .args(["--vi", "--out"])
+            .arg(&page)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let html = fs::read_to_string(page).unwrap();
+    assert!(html.contains("Lập chỉ mục thật"));
+    assert!(!html.contains("private-name"));
 }
 #[test]
 fn generated_catalog_searches_frames_and_names_with_multiple_readers() {

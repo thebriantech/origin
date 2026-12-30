@@ -32,3 +32,11 @@ Each path is a separate directory. Use only `--assets N` to test name filtering 
 Search uses the production SQLite paths. A vector request generates a known stored query, times database opening, scoring and ranking, then checks the winning asset and sample. Name queries parse the desktop filter and stream the catalog without decoding thumbnails. Neither path measures model inference, GUI latency, indexing throughput or retrieval quality. The seed controls both generation and query selection. Synthetic self-matches only validate lookup correctness.
 
 The default is one serial warm-up, then 20 timed queries across one reader. Set `--warmup 0` for an unprimed first lookup. `--queries` is the total across readers. Throughput includes thread launch and result validation. Latency excludes those costs. `search.json` contains raw milliseconds and nearest-rank percentiles. With fewer than 100 samples P99 is the maximum, so increase the count for tail latency analysis.
+
+## Offline reports
+
+```sh
+origin-bench report /tmp/first-scan /tmp/deep-scan /tmp/names /tmp/serial /tmp/stress --out results.html
+```
+
+Add `--vi` for Vietnamese. The HTML is self-contained. Each input must contain one `index.json` or `search.json`. The colored strip shows how the first indexing pass spent its time. Report files are created without overwriting previous results. Use a consistent build, provider, data set, worker count and machine, and avoid simultaneous jobs for controlled comparisons.

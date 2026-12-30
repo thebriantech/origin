@@ -1,4 +1,5 @@
 mod ingest;
+mod report;
 mod search;
 mod synthetic;
 use anyhow::{Context, Result, ensure};
@@ -24,11 +25,14 @@ enum Command {
     Generate(synthetic::Generate),
     /// Benchmark exact search or filename filters with verified queries.
     Search(search::Args),
+    /// Build an offline HTML comparison of index and search runs.
+    Report(report::Args),
 }
 
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Index(opts) => ingest::run(opts),
+        Command::Report(opts) => report::run(opts),
         Command::Generate(opts) => synthetic::generate(opts),
         Command::Search(opts) => search::run(opts),
     }
