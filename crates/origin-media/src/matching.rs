@@ -273,12 +273,15 @@ fn select_time(frames: &[Evidence]) -> Option<Evidence> {
         .iter()
         .min_by(|a, b| a.error.total_cmp(&b.error))?
         .clone();
-    let time = best.pts_us?;
-    best.time_ambiguous = frames.iter().any(|m| {
-        m.supported()
-            && m.error <= best.error + 0.5
-            && m.pts_us.is_some_and(|t| t.abs_diff(time) > 500_000)
-    });
+    // Tiny decoder differences can put the minimum in the middle of a
+    // plateau. Measure the span of all near-ties in presentation order.
+    let mut ties = frames
+        .iter()
+        .filter(|m| m.supported() && m.error <= best.error + 0.5)
+        .filter_map(|m| m.pts_us);
+    if let (Some(first), Some(last)) = (ties.next(), ties.next_back()) {
+        best.time_ambiguous = last.abs_diff(first) > 500_000;
+    }
     Some(best)
 }
 
@@ -339,6 +342,9 @@ mod tests {
             select_time(&[frame(100, 3.), frame(300_000, 2.9), frame(900_000, 12.)]).unwrap();
         assert_eq!(single.pts_us, Some(300_000));
         assert!(!single.time_ambiguous);
+        let plateau =
+            select_time(&[frame(0, 2.1), frame(400_000, 2.), frame(900_000, 2.1)]).unwrap();
+        assert!(plateau.time_ambiguous);
         assert!(
             select_time(&[frame(0, 2.), frame(900_000, 2.1)])
                 .unwrap()

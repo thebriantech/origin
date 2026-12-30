@@ -54,6 +54,13 @@ def check(exe, gallery):
             print(args[0], [(Path(h["path"]).name, h["at_ms"], h["score"]) for h in hits])
             assert len(hits) == 2 and hits[0]["score"] >= hits[1]["score"]
             assert Path(hits[0]["path"]).name == name and hits[0]["at_ms"] == at
+        # A still repeated for a full second cannot identify a unique frame.
+        result = run("search", "--image", gallery.parent / "chelsea-crop.png", "--refine", "--limit", "1")[0]
+        review = result["refinement"]
+        print("refinement", result["at_ms"], review)
+        assert Path(result["path"]).name == "shots.mp4" and 1000 <= result["at_ms"] < 2000
+        assert review["status"] == "ambiguous" and review["evidence"]["time_ambiguous"]
+        assert review["initial_pts_us"] == 1000000
         pair = run("search", "--image", gallery.parent / "motorcycle_left-crop.png", "--limit", "2")
         print("stereo pair", [(Path(h["path"]).name, h["score"]) for h in pair])
         assert {Path(h["path"]).name for h in pair} == {"motorcycle_left.png", "motorcycle_right.png"}
