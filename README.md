@@ -4,7 +4,7 @@
 <h1 align="center">Origin</h1>
 <p align="center">Find the original image, video frame or sound effect in your local media library.</p>
 
-**Status — [Windows desktop MVP](docs/DESKTOP.md) and Rust CLI.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Try experimental sound matching on a single track. MCP is planned.
+**Status — [Windows desktop MVP](docs/DESKTOP.md) and Rust CLI.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Try experimental sound matching on a single track. Connect an agent via the [read-only MCP server](docs/MCP.md).
 
 ## Try the desktop
 

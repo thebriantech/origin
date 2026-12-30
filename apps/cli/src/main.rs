@@ -1,3 +1,4 @@
+mod mcp;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use origin_index::visual::{self, Input};
@@ -26,6 +27,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Serve read-only media tools over MCP stdio.
+    Mcp,
     /// Find a candidate timestamp for a short sound in a video or recording.
     LocateSound { reference: PathBuf, track: PathBuf },
     /// Encode all indexed images and sampled video frames, skipping completed work.
@@ -151,6 +154,12 @@ fn main() -> Result<()> {
             .context("specify --model-dir or set ORIGIN_MODEL_DIR (see docs/VISION.md)")
     };
     match cli.command {
+        Action::Mcp => mcp::serve(
+            &catalog()?,
+            model_dir().ok().as_deref(),
+            io::stdin().lock(),
+            &mut out,
+        )?,
         Action::LocateSound { reference, track } => {
             let hit = origin_media::audio::locate(&reference, &track)?;
             writeln!(out, "{}", json!({"track":track, "candidate": hit}))?;

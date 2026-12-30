@@ -274,6 +274,27 @@ pub struct Hit {
     pub refinement: Option<Review>,
 }
 
+/// Resolve a reference exclusively from already indexed vectors.
+pub fn reference(catalog: &Path, model: &str, asset: i64, sample: Option<i64>) -> Result<Vec<f32>> {
+    let db = store::reader(catalog)?;
+    let blob: Vec<u8> = db.query_row(
+        "SELECT v.vector FROM visual_vectors v JOIN assets a ON a.id=v.asset_id
+        WHERE v.model=?1 AND v.asset_id=?2 AND a.state='ready' AND v.digest=a.sha256
+        AND (?3 IS NULL OR v.sample_id=?3) ORDER BY ifnull(v.sample_id,0) LIMIT 1",
+        params![model, asset, sample],
+        |r| r.get(0),
+    )?;
+    let v: Vec<_> = blob
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
+        .collect();
+    check(&v)?;
+    Ok(v)
+}
+
 /// Exact cosine ranking. Retain the best frame per asset and at most k results.
 pub fn search(catalog: &Path, model: &str, query: &[f32], limit: usize) -> Result<Vec<Hit>> {
     let db = store::reader(catalog)?;
