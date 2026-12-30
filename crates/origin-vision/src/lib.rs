@@ -1,4 +1,4 @@
-//! Local SigLIP 2 CPU encoder. The runtime and model are opt-in assets.
+//! Local SigLIP 2 encoder with CPU fallback. The runtime and model are opt-in assets.
 use anyhow::{Context, Result, ensure};
 use image::{DynamicImage, ImageDecoder, ImageReader, imageops::FilterType};
 use ort::{session::Session, value::Tensor};
@@ -43,10 +43,75 @@ fn session(path: &Path, expected: &str) -> Result<Session> {
         "ORT_DYLIB_PATH must point to an absolute shared library file"
     );
     ort::init_from(runtime)?.commit();
-    let mut builder = Session::builder()?
-        .with_intra_threads(2)
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-    Ok(builder.commit_from_file(path)?)
+    let preference = env::var("ORIGIN_DEVICE").unwrap_or_else(|_| "auto".into());
+    let threads = env::var("ORIGIN_THREADS")
+        .ok()
+        .map(|s| s.parse::<usize>())
+        .transpose()?
+        .unwrap_or(2);
+    ensure!(
+        (1..=32).contains(&threads),
+        "ORIGIN_THREADS must be 1 to 32"
+    );
+    let configure = || {
+        Session::builder()?
+            .with_intra_threads(threads)
+            .map_err(|e| ort::Error::new(e.to_string()))
+    };
+    let mut base = configure()?;
+    use ort::ep::{self, ExecutionProvider};
+    for &name in devices(&preference)? {
+        let provider: Box<dyn ExecutionProvider> = match name {
+            "cuda" => Box::new(ep::CUDA::default()),
+            "directml" => Box::new(ep::DirectML::default().with_device_id(0)),
+            "openvino" => Box::new(ep::OpenVINO::default().with_device_type("GPU")),
+            "coreml" => Box::new(ep::CoreML::default()),
+            "rocm" => Box::new(ep::ROCm::default()),
+            _ => unreachable!(),
+        };
+        if !provider.supported_by_platform() || !provider.is_available().unwrap_or(false) {
+            continue;
+        }
+        let mut builder = configure()?;
+        if name == "directml" {
+            builder = builder
+                .with_memory_pattern(false)
+                .map_err(|e| anyhow::anyhow!("{e}"))?
+                .with_parallel_execution(false)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+        }
+        if provider.register(&mut builder).is_ok()
+            && let Ok(session) = builder.commit_from_file(path)
+        {
+            eprintln!("Origin ONNX provider enabled: {name}");
+            return Ok(session);
+        }
+    }
+    if preference != "cpu" && preference != "auto" {
+        eprintln!("Origin: {preference} unavailable, falling back to CPU");
+    }
+    Ok(base.commit_from_file(path)?)
+}
+
+fn devices(pref: &str) -> Result<&'static [&'static str]> {
+    Ok(match pref {
+        "auto" => &["cuda", "directml", "coreml", "openvino", "rocm"],
+        "cpu" => &[],
+        "cuda" => &["cuda"],
+        "directml" => &["directml"],
+        "rocm" => &["rocm"],
+        "coreml" => &["coreml"],
+        "openvino" => &["openvino"],
+        _ => anyhow::bail!("unknown ORIGIN_DEVICE: {pref}"),
+    })
+}
+
+#[test]
+fn explicit_device_selection() {
+    assert!(devices("cpu").unwrap().is_empty());
+    assert!(devices("auto").unwrap().contains(&"directml"));
+    assert_eq!(devices("cuda").unwrap(), ["cuda"]);
+    assert!(devices("unsupported").is_err());
 }
 
 fn encode<T: ort::value::PrimitiveTensorElementType + std::fmt::Debug>(

@@ -1,4 +1,6 @@
-# Visual retrieval on CPU
+# Local visual retrieval
+
+The default `ORIGIN_DEVICE=auto` tries available ONNX providers in order (CUDA, DirectML, Core ML, OpenVINO GPU, ROCm), then CPU. Force a preference with `cuda`, `directml`, `coreml`, `openvino`, `rocm` or `cpu`. Each requires a compatible local runtime and driver. The portable Windows CPU package cannot enable hardware providers by itself. Registration and model initialization failures fall back to CPU. Unsupported graph operators may still run on CPU. `ORIGIN_THREADS` sets CPU intra-op threads per session (1–32, default 2).
 
 Origin can rank local photos and sampled video scenes from a description or a saved image. Searches run locally without a network connection. The prototype returns candidates even if the true source is absent. Inspect the file and timestamp before using a result.
 
