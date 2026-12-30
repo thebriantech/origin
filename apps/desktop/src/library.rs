@@ -280,7 +280,11 @@ pub fn run(
                     path: hit.path,
                     kind: if video { "video" } else { "audio" }.into(),
                     time: Some(hit.at_ms),
-                    detail: format!("Sound similarity {:.3}", hit.score),
+                    detail: if hit.locations > 1 {
+                        format!("Score {:.3} · {} locations", hit.score, hit.locations)
+                    } else {
+                        format!("Sound similarity {:.3}", hit.score)
+                    },
                     preview: waveform(&hit.wave),
                 });
             }
@@ -542,15 +546,21 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
             .unwrap_or("file")
             .to_owned();
         let meta = &row["metadata"];
-        let mut info = vec![format!(
-            "{:.1} MiB",
-            row["bytes"].as_u64().unwrap_or_default() as f64 / 1048576.
-        )];
+        let bytes = row["bytes"].as_u64().unwrap_or_default() as f64;
+        let mut info = vec![if bytes < 1048576. {
+            format!("{:.1} KiB", bytes / 1024.)
+        } else {
+            format!("{:.1} MiB", bytes / 1048576.)
+        }];
         if let Some(h) = meta["video"]["height"].as_u64() {
             info.push(format!("{}×{h}", meta["video"]["width"]));
         }
         if let Some(ms) = meta["duration_ms"].as_u64() {
-            info.push(format!("{}:{:02}", ms / 60000, ms / 1000 % 60));
+            info.push(if ms < 1000 {
+                format!("{ms} ms")
+            } else {
+                format!("{}:{:02}", ms / 60000, ms / 1000 % 60)
+            });
         }
         let mut card = Card {
             path,
@@ -578,6 +588,10 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
                 Ok(())
             })?;
             card.preview = sample.and_then(|id| cached(db, id));
+        } else if card.kind == "audio" {
+            let id = row["asset_id"].as_i64().context("Missing asset id")?;
+            card.preview = origin_index::sounds::wave(db, id, origin_vision::clap::MODEL)?
+                .and_then(|w| waveform(&w));
         } else if card.kind == "image" {
             card.preview = photo(&card.path);
         }

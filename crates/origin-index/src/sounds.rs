@@ -36,6 +36,7 @@ pub fn index(
     db.execute_batch("CREATE TABLE IF NOT EXISTS sound_windows(
         asset INTEGER REFERENCES assets(id) ON DELETE CASCADE,digest TEXT NOT NULL,model TEXT NOT NULL,
         at_ms INTEGER NOT NULL,vector BLOB NOT NULL,wave BLOB NOT NULL,PRIMARY KEY(asset,model,at_ms));
+        CREATE INDEX IF NOT EXISTS sound_copy ON sound_windows(digest,model,at_ms);
         CREATE TRIGGER IF NOT EXISTS reset_sound AFTER UPDATE OF sha256 ON assets
         WHEN NEW.state='ready' BEGIN DELETE FROM sound_windows WHERE asset=NEW.id AND digest<>NEW.sha256; END;")?;
     let mut stmt=db.prepare("SELECT id,relative_path,bytes,modified_ns,sha256,coalesce(json_extract(metadata,'$.duration_ms'),1)
@@ -69,6 +70,13 @@ pub fn index(
                 identity(&root)? == key && stamp(&path)? == expected,
                 "source changed, refresh the catalog"
             );
+            let reused=db.prepare_cached("INSERT INTO sound_windows(asset,digest,model,at_ms,vector,wave)
+                SELECT ?1,digest,model,at_ms,vector,wave FROM sound_windows WHERE digest=?2 AND model=?3 AND at_ms=?4 LIMIT 1")?
+                .execute(params![asset,digest,model,t])?;
+            if reused > 0 {
+                counts.skipped += 1;
+                continue;
+            }
             let Ok(pcm) = origin_media::audio::excerpt(&path, t) else {
                 counts.failed += 1;
                 break;
@@ -101,6 +109,7 @@ pub struct Hit {
     pub path: PathBuf,
     pub at_ms: u64,
     pub score: f32,
+    pub locations: usize,
     #[serde(skip)]
     pub wave: Vec<u8>,
 }
@@ -113,9 +122,19 @@ pub fn search(db: &Path, model: &str, q: &[f32], limit: usize) -> Result<Vec<Hit
         db.table_exists(None, "sound_windows")?,
         "Run index-sounds or refresh the folder with CLAP enabled."
     );
-    let mut stmt=db.prepare("SELECT s.asset,r.path,a.relative_path,s.at_ms,s.vector,s.wave
-        FROM sound_windows s JOIN assets a ON a.id=s.asset AND a.sha256=s.digest JOIN roots r ON r.id=a.root_id
-        WHERE a.state='ready' AND s.model=?1 ORDER BY s.asset,s.at_ms")?;
+    let mut stmt = db.prepare(
+        "WITH coverage AS (
+        SELECT s.digest,s.asset,count(*) AS windows
+        FROM sound_windows s JOIN assets a ON a.id=s.asset AND a.sha256=s.digest
+        WHERE a.state='ready' AND s.model=?1 GROUP BY s.digest,s.asset),
+        copies AS (
+        SELECT digest,asset AS first_asset,count(*) OVER (PARTITION BY digest) AS locations,
+        row_number() OVER (PARTITION BY digest ORDER BY windows DESC,asset) AS priority FROM coverage)
+        SELECT s.asset,r.path,a.relative_path,s.at_ms,s.vector,s.wave,c.locations
+        FROM copies c JOIN sound_windows s ON s.asset=c.first_asset AND s.digest=c.digest
+        JOIN assets a ON a.id=s.asset JOIN roots r ON r.id=a.root_id
+        WHERE c.priority=1 AND s.model=?1 ORDER BY s.asset,s.at_ms",
+    )?;
     let mut rows = stmt.query([model])?;
     let mut top = Vec::<Hit>::new();
     while let Some(row) = rows.next()? {
@@ -145,12 +164,29 @@ pub fn search(db: &Path, model: &str, q: &[f32], limit: usize) -> Result<Vec<Hit
                     at_ms: row.get(3)?,
                     score,
                     wave: row.get(5)?,
+                    locations: row.get(6)?,
                 },
             );
             top.truncate(limit);
         }
     }
     Ok(top)
+}
+
+pub fn wave(db: &Path, asset: i64, model: &str) -> Result<Option<Vec<u8>>> {
+    use rusqlite::OptionalExtension;
+    let db = reader(db)?;
+    if !db.table_exists(None, "sound_windows")? {
+        return Ok(None);
+    }
+    Ok(db
+        .query_row(
+            "SELECT s.wave FROM sound_windows s JOIN assets a ON a.id=s.asset AND a.sha256=s.digest
+        WHERE s.asset=?1 AND s.model=?2 AND s.at_ms=0 AND a.state='ready'",
+            params![asset, model],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 #[test]
@@ -172,6 +208,7 @@ fn checkpoint_sound_windows() -> Result<()> {
             .status()?
             .success()
     );
+    std::fs::copy(&wav, tmp.path().join("duplicate.wav"))?;
     super::index(tmp.path(), &db, 1, false, |_| {})?;
     let run = || {
         index(
@@ -191,10 +228,11 @@ fn checkpoint_sound_windows() -> Result<()> {
         )
     };
     assert_eq!(run()?.encoded, 2);
-    assert_eq!(run()?.skipped, 2);
+    assert_eq!(run()?.skipped, 4);
     let hits = search(&db, "test", &[0., 1.], 5)?;
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].at_ms, 10000);
+    assert_eq!(hits[0].locations, 2);
     assert_eq!(hits[0].wave.len(), 96);
     Ok(())
 }

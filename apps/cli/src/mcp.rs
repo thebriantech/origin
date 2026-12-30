@@ -182,7 +182,7 @@ impl Server<'_> {
                 for h in
                     origin_index::sounds::search(self.db, origin_vision::clap::MODEL, &v, limit)?
                 {
-                    rows.push(json!({"asset_id":h.asset_id,"at_ms":h.at_ms,"score":h.score}));
+                    rows.push(json!({"asset_id":h.asset_id,"at_ms":h.at_ms,"score":h.score,"locations":h.locations}));
                 }
             }
             "search_scenes" | "search_similar" => {
