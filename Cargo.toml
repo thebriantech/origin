@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["apps/cli", "crates/origin-media", "crates/origin-index", "crates/origin-vision"]
+default-members = ["apps/cli"]
+members = ["apps/cli", "apps/desktop", "crates/origin-media", "crates/origin-index", "crates/origin-vision"]
 
 [workspace.package]
 version = "0.1.0"

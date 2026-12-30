@@ -1,0 +1,18 @@
+[package]
+name = "origin-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+ui-smoke = []
+
+[dependencies]
+anyhow.workspace = true
+dirs = "6"
+origin-index = { path = "../../crates/origin-index" }
+origin-media = { path = "../../crates/origin-media" }
+iced = { version = "0.13.1", default-features = false, features = ["tiny-skia", "image-without-codecs", "fira-sans"] }
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["jpeg","png","webp"] }
+iced_futures = { version = "0.13", features = ["thread-pool"] }
