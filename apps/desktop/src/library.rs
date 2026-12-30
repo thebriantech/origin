@@ -127,12 +127,19 @@ fn stage_counts_completed_files() {
     assert_eq!(stage("test", 2239, 2239).percent, Some(100));
 }
 
-fn embed(db: &Path, report: &mut impl FnMut(Progress)) -> Result<visual::Summary> {
+fn embed(
+    db: &Path,
+    root: &Path,
+    stop: &origin_index::Stop,
+    report: &mut impl FnMut(Progress),
+) -> Result<visual::Summary> {
     report("Loading local visual model…".into());
     let mut vision = Vision::load(&models()?)?;
-    visual::embed_with_progress(
+    visual::embed_until(
         db,
         MODEL,
+        Some(root),
+        stop,
         |input| match input {
             Input::Image(p) => vision.image(p),
             Input::Preview(bytes) => vision.preview(bytes),
@@ -142,7 +149,7 @@ fn embed(db: &Path, report: &mut impl FnMut(Progress)) -> Result<visual::Summary
     )
 }
 
-fn database() -> Result<PathBuf> {
+pub fn database() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("ORIGIN_DESKTOP_DB") {
         let path = PathBuf::from(path);
         ensure!(
@@ -162,7 +169,12 @@ pub fn handle(image: image::DynamicImage) -> Handle {
     Handle::from_rgba(img.width(), img.height(), img.into_raw())
 }
 
-pub fn run(job: Job, mut report: impl FnMut(Progress)) -> Result<Page> {
+pub fn run(
+    job: Job,
+    stop: &origin_index::Stop,
+    workers: usize,
+    mut report: impl FnMut(Progress),
+) -> Result<Page> {
     let db = database()?;
     let mut page = Page::default();
     match job {
@@ -261,7 +273,7 @@ pub fn run(job: Job, mut report: impl FnMut(Progress)) -> Result<Page> {
         Job::Add(root) => {
             std::fs::create_dir_all(db.parent().unwrap())?;
             report("Reading file metadata…".into());
-            let indexed = origin_index::index(&root, &db, 2, false, |stats| {
+            let indexed = origin_index::index_until(&root, &db, workers, false, stop, |stats| {
                 if stats.discovery_complete {
                     report(stage(
                         "1 / 3   Metadata · files",
@@ -276,7 +288,8 @@ pub fn run(job: Job, mut report: impl FnMut(Progress)) -> Result<Page> {
                 }
             })?;
             report("Sampling video frames…".into());
-            let sampled = sampling::run_selected(
+            stop.check()?;
+            let sampled = sampling::run_until(
                 &root,
                 &db,
                 sampling::Options {
@@ -285,6 +298,7 @@ pub fn run(job: Job, mut report: impl FnMut(Progress)) -> Result<Page> {
                     refresh: false,
                     asset_id: None,
                 },
+                stop,
                 |_, _| {},
                 |done, total| report(stage("2 / 3   Sampling · videos", done, total)),
             )?;
@@ -294,12 +308,13 @@ pub fn run(job: Job, mut report: impl FnMut(Progress)) -> Result<Page> {
                 indexed.skipped,
                 indexed.failed + sampled.failed
             );
-            match embed(&db, &mut report) {
+            stop.check()?;
+            match embed(&db, &root, stop, &mut report) {
                 Ok(stats) => page.note.push_str(&format!(
                     "   ·   {} vectors   ·   {} visual errors",
                     stats.encoded, stats.failed_assets
                 )),
-                Err(e) => page.note = format!("Name search ready. Visual indexing failed: {e}"),
+                Err(e) => return Err(e.context("Name search ready. Visual indexing failed")),
             }
             browse(&db, &mut page, String::new(), 0)?;
         }

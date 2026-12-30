@@ -1,5 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod imports;
 mod library;
+use imports::{Control, Imports};
 
 use iced::{
     Alignment, Color, Element, Fill, Font, Size, Task, Theme, border, color,
@@ -82,6 +84,7 @@ fn main() -> iced::Result {
                     .filter(|dir| dir.is_dir()),
                 playing: false,
                 message: String::new(),
+                imports: Imports::default(),
                 percent: None,
                 #[cfg(feature = "ui-smoke")]
                 snapshot_pending: false,
@@ -109,13 +112,21 @@ fn main() -> iced::Result {
                 (Some(q), Some(t)) => Job::Locate(q.into(), t.into()),
                 _ => job,
             };
-            let task = app.start(job);
+            let task = if let Job::Add(path) = job {
+                app.imports.update(Control::Add(path))
+            } else {
+                Task::batch([app.start(job), app.imports.update(Control::Start)])
+            };
             (app, task)
         })
 }
 
 #[derive(Debug, Clone)]
 enum Msg {
+    Control(Control),
+    ImportProgress(library::Progress),
+    Imported(Result<Page, String>),
+    Light(bool),
     Query(String),
     Search,
     Names,
@@ -148,6 +159,7 @@ struct App {
     playing: bool,
     demo: Option<PathBuf>,
     message: String,
+    imports: Imports,
     percent: Option<u8>,
     #[cfg(feature = "ui-smoke")]
     snapshot_pending: bool,
@@ -212,7 +224,7 @@ impl App {
         std::thread::spawn(move || {
             use iced_futures::futures::SinkExt;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                library::run(job, |s| {
+                library::run(job, &origin_index::Stop::default(), 2, |s| {
                     // Preserve stage transitions even on a fast, entirely cached rescan.
                     let _ = iced_futures::futures::executor::block_on(tx.send(Msg::Progress(s)));
                 })
@@ -248,6 +260,30 @@ impl App {
                         .unwrap();
                 }
                 return iced::exit();
+            }
+            Msg::Light(light) => self.imports.light = light,
+            Msg::Control(cmd) => return self.imports.update(cmd),
+            Msg::ImportProgress(p) => self.imports.progress = Some(p),
+            Msg::Imported(result) => {
+                let error = result.as_ref().err().cloned();
+                if let Ok(page) = result {
+                    self.imports.note = page.note.clone();
+                    if !self.busy
+                        && (self.page.title.is_empty()
+                            || self.page.title == "All media" && self.page.offset == 0)
+                    {
+                        self.page = page;
+                    } else {
+                        self.page.roots = page.roots;
+                    }
+                }
+                let task = self.imports.update(Control::End(error));
+                #[cfg(feature = "ui-smoke")]
+                if std::env::var_os("ORIGIN_SNAPSHOT").is_some() && self.imports.progress.is_none()
+                {
+                    self.snapshot_pending = true;
+                }
+                return task;
             }
             Msg::Done(result) => {
                 self.busy = false;
@@ -306,7 +342,10 @@ impl App {
             Msg::Cancel => self.busy = false,
             Msg::Sound(q, p) => return self.start(Job::Locate(q, p)),
             Msg::Image(p) => return self.start(Job::Visual(Visual::Image(p))),
-            Msg::Add(p) => return self.start(Job::Add(p)),
+            Msg::Add(p) => {
+                self.busy = false;
+                return self.imports.update(Control::Add(p));
+            }
             _ if self.busy => {}
             Msg::ShowWeak => {
                 self.page.cards.append(&mut self.page.weak);
@@ -375,7 +414,7 @@ impl App {
     }
 
     fn view(&self) -> Element<'_, Msg> {
-        let mut folders = Column::new().spacing(10);
+        let mut folders = self.imports.panel();
         for (path, status) in &self.page.roots {
             let name = path
                 .file_name()
@@ -409,7 +448,10 @@ impl App {
                 self.action("Find sound", Msg::PickSound, false),
                 text("SOURCE FOLDERS").size(12).color(DIM),
                 scrollable(folders).height(Fill),
-                text("Local library   /   MVP").size(13).color(DIM)
+                iced::widget::checkbox("1 hash worker", self.imports.light)
+                    .size(16)
+                    .text_size(13)
+                    .on_toggle(Msg::Light)
             ]
             .spacing(24),
         )
@@ -476,6 +518,14 @@ impl App {
                 ("Working…", self.message.as_str())
             } else if !self.page.weak.is_empty() {
                 ("No strong matches", self.page.note.as_str())
+            } else if self.imports.progress.is_some()
+                && self.page.roots.is_empty()
+                && self.page.title.is_empty()
+            {
+                (
+                    "Indexing in background",
+                    "Choose All media to browse completed files, or search while the import runs.",
+                )
             } else if self.page.roots.is_empty() {
                 actions = actions.push(self.action("+   Add folder", Msg::Pick, true));
                 if let Some(path) = &self.demo {
@@ -610,8 +660,19 @@ impl App {
             }
             grid = grid.push(line);
         }
+        let mut status = Column::new().spacing(5);
+        if let Some(progress) = &self.imports.progress {
+            status = status.push(text(&progress.label).size(14).color(ACCENT));
+            if let Some(percent) = progress.percent {
+                status = status
+                    .push(iced::widget::progress_bar(0.0..=100.0, f32::from(percent)).height(5));
+            }
+        } else if !self.imports.note.is_empty() {
+            status = status.push(text(short(&self.imports.note, 100)).size(13).color(ACCENT));
+        }
         let content = column![
             search,
+            status,
             header,
             scrollable(grid)
                 .id(scrollable::Id::new("gallery"))
@@ -661,6 +722,7 @@ mod tests {
                 playing: false,
                 demo: None,
                 message: String::new(),
+                imports: Imports::default(),
                 percent: None,
                 #[cfg(feature = "ui-smoke")]
                 snapshot_pending: false,
