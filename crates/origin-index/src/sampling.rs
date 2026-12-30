@@ -10,6 +10,8 @@ use std::path::Path;
 #[derive(Debug, Default, Serialize)]
 pub struct Summary {
     pub sampled: usize,
+    /// Subset of sampled videos copied without invoking the decoder.
+    pub reused: usize,
     pub skipped: usize,
     pub failed: usize,
     pub decoded: u64,
@@ -41,6 +43,47 @@ fn trim(db: &Connection, mut bytes: u64, budget: u64) -> Result<u64> {
         }
     }
     Ok(bytes)
+}
+
+// Materialize a separate sample set so eviction and deletion remain per asset.
+// Do not borrow incomplete previews when the caller requested a JPEG cache.
+fn stage_copy(
+    db: &Connection,
+    video: &Video,
+    policy: &str,
+    budget: u64,
+) -> Result<Option<(u64, u64, u64)>> {
+    let source = db
+        .prepare_cached(
+            "SELECT a.id,r.decoded FROM assets a
+         CROSS JOIN sample_runs r ON r.asset_id=a.id AND r.policy=?2 AND r.digest=?1
+         WHERE a.state='ready' AND a.sha256=?1 AND a.id<>?3
+         AND (?4 OR NOT EXISTS(SELECT 1 FROM samples s WHERE s.asset_id=a.id AND s.jpeg IS NULL))
+         LIMIT 1",
+        )?
+        .query_row(params![video.digest, policy, video.id, budget == 0], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, u64>(1)?))
+        })
+        .optional()?;
+    let Some((id, decoded)) = source else {
+        return Ok(None);
+    };
+    db.execute("DELETE FROM staging", [])?;
+    let selected = db
+        .prepare_cached(
+            "INSERT INTO staging SELECT pts_us,reason,dhash,CASE WHEN ?2 THEN jpeg END
+         FROM samples WHERE asset_id=?1",
+        )?
+        .execute(params![id, budget > 0])?;
+    if selected == 0 {
+        return Ok(None);
+    }
+    let bytes = db.query_row(
+        "SELECT coalesce(sum(length(jpeg)),0) FROM staging",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(Some((decoded, selected as u64, bytes)))
 }
 
 fn decode(
@@ -231,12 +274,20 @@ pub fn run_until(
             if !refresh && video.current {
                 return Ok(None);
             }
-            let set = decode(db, &path, mode, budget, stop)?;
+            let copy = if refresh {
+                None
+            } else {
+                stage_copy(db, &video, &policy, budget)?
+            };
+            let set = match copy {
+                Some(set) => set,
+                None => decode(db, &path, mode, budget, stop)?,
+            };
             unchanged()?;
-            Ok(Some(set))
+            Ok(Some((set, copy.is_some())))
         })();
         stop.check()?;
-        let (decoded, selected, added) = match result {
+        let ((decoded, selected, added), reused) = match result {
             Ok(Some(set)) => set,
             Ok(None) => {
                 stats.skipped += 1;
@@ -270,7 +321,11 @@ pub fn run_until(
         tx.commit()?;
         stats.sampled += 1;
         stats.selected += selected;
-        stats.decoded += decoded;
+        if reused {
+            stats.reused += 1;
+        } else {
+            stats.decoded += decoded;
+        }
     }
     Ok(stats)
 }

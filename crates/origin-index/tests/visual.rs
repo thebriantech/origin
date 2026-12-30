@@ -210,8 +210,43 @@ fn identical_sources_keep_independent_results_but_share_inference() -> anyhow::R
     };
     assert_eq!(run("test")?, (2, 2, 0));
     assert_eq!(search(&db, "test", &[1., 0.], 10)?.len(), 4);
-    let samples = sampling::run(&root, &db, Mode::Fixed(500), 0, true, |_, e| panic!("{e}"))?;
-    assert_eq!(samples.selected, 8);
+    let sample = |interval, budget, refresh| {
+        sampling::run(
+            &root,
+            &db,
+            Mode::Fixed(interval),
+            budget,
+            refresh,
+            |_, e| panic!("{e}"),
+        )
+    };
+    let copies = sample(500, 1 << 20, false)?;
+    assert_eq!(
+        (
+            copies.sampled,
+            copies.reused,
+            copies.selected,
+            copies.decoded
+        ),
+        (2, 1, 8, 20)
+    );
+    assert!(copies.cache_bytes > 0);
+    assert_eq!(sample(500, 1 << 20, false)?.skipped, 2);
+    let forced = sample(500, 1 << 20, true)?;
+    assert_eq!(
+        (forced.reused, forced.decoded, forced.cache_bytes),
+        (0, 40, copies.cache_bytes)
+    );
+    let evicted = sample(250, 1, false)?;
+    assert_eq!(
+        (evicted.reused, evicted.selected, evicted.cache_bytes),
+        (0, 16, 0)
+    );
+    let samples = sample(500, 0, false)?;
+    assert_eq!(
+        (samples.reused, samples.selected, samples.cache_bytes),
+        (1, 8, 0)
+    );
     assert_eq!(run("test")?, (4, 4, 2));
     let hits = search(&db, "test", &[1., 0.], 10)?;
     assert_eq!(hits.len(), 4);
