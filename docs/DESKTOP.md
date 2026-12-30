@@ -10,6 +10,10 @@ The native Rust desktop uses Iced with tiny-skia and CPU inference. The MVP is a
 4. **Find sound** asks for a WAV, FLAC or MP3 reference (20 ms to 10 s), then one recording or video. It scans the first audio track and displays at most one candidate above a correlation threshold of 0.35. It works without indexing that file. Speech and background sounds can cause misses and false matches. See [the experiment](SOUND.md#overlapping-soundtrack-experiment).
 5. Click **Play**, the video thumbnail or **Listen** to play up to ten seconds in FFplay, beginning 400 ms before the result if possible. Press Q in the player to stop. Hover over the folder name to read the full directory. **Copy** copies the full source path. **Show** selects the file in Explorer. **All media** returns to browsing.
 
+### Sound AI
+
+Place the [CLAP pack](SOUND.md) in `clap` beside the executable or set `ORIGIN_CLAP_DIR`. Refresh a folder to index standalone sounds. Type a description (English currently works best) and press **Sound AI**, or clear the field and use **Sound AI** to pick a reference. Select a waveform to audition the matching window. Use **Find sound** for precise matching in a single file. Video audio is opt-in through `index-sounds --videos` in the CLI.
+
 ### File filters
 
 Pick Video, Image or Audio, then combine filters in **File name**. For example, `kind:video ext:mp4 min:5 max:90 height:1080 intro` finds MP4 paths containing “intro” lasting 5 to 90 seconds with a minimum stored height of 1080 pixels. Use **Remove from library** after the queue is empty to forget a source and its cached data without touching originals.

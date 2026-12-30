@@ -14,10 +14,16 @@ pub enum Visual {
     Image(PathBuf),
 }
 
+#[derive(Debug, Clone)]
+pub enum SoundQuery {
+    Text(String),
+    File(PathBuf),
+}
 pub const PAGE: usize = 12;
 #[derive(Debug, Clone)]
 pub enum Job {
     Locate(PathBuf, PathBuf),
+    SoundSearch(SoundQuery),
     Visual(Visual),
     Add(PathBuf),
     Forget(PathBuf),
@@ -63,6 +69,7 @@ fn filter_only_weak_text_results() {
 impl Page {
     pub fn begin(&mut self, job: &Job, query: &mut String) {
         let title = match job {
+            Job::SoundSearch(_) => "Sound search",
             Job::Locate(..) => "Find sound",
             Job::Visual(Visual::Image(_)) => "Image search",
             Job::Visual(Visual::Text(_)) => "Scene search",
@@ -71,7 +78,10 @@ impl Page {
         };
         if matches!(
             job,
-            Job::Locate(..) | Job::Visual(Visual::Image(_)) | Job::Add(_)
+            Job::Locate(..)
+                | Job::SoundSearch(SoundQuery::File(_))
+                | Job::Visual(Visual::Image(_))
+                | Job::Add(_)
         ) {
             query.clear();
         }
@@ -81,6 +91,33 @@ impl Page {
             ..Self::default()
         };
     }
+}
+
+fn clap_dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("ORIGIN_CLAP_DIR") {
+        return Ok(dir.into());
+    }
+    Ok(std::env::current_exe()?
+        .parent()
+        .context("Missing app folder")?
+        .join("clap"))
+}
+
+fn waveform(wave: &[u8]) -> Option<Handle> {
+    if wave.is_empty() {
+        return None;
+    }
+    let mut img = image::RgbImage::from_pixel(wave.len() as u32 * 4, 144, image::Rgb([34, 38, 47]));
+    let peak = u32::from(*wave.iter().max()?).max(1);
+    for (i, v) in wave.iter().enumerate() {
+        let h = (u32::from(*v) * 66 / peak).max(1);
+        for y in 72 - h..72 + h {
+            for x in 0..3 {
+                img.put_pixel(i as u32 * 4 + x, y, image::Rgb([119, 225, 196]));
+            }
+        }
+    }
+    Some(handle(img.into()))
 }
 
 fn models() -> Result<PathBuf> {
@@ -180,6 +217,43 @@ pub fn run(
     let db = database()?;
     let mut page = Page::default();
     match job {
+        Job::SoundSearch(input) => {
+            let dir = clap_dir()?;
+            ensure!(
+                dir.is_dir(),
+                "Add the CLAP model folder and refresh your sources."
+            );
+            report("Searching indexed sounds…".into());
+            let v = match input {
+                SoundQuery::Text(q) => {
+                    page.title = format!("Sounds for “{q}”");
+                    origin_vision::clap::text(&dir, &q)?
+                }
+                SoundQuery::File(path) => {
+                    page.title = format!(
+                        "Sounds like {}",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    );
+                    origin_vision::clap::Audio::load(&dir)?
+                        .encode(&origin_media::audio::excerpt(&path, 0)?)?
+                }
+            };
+            for hit in origin_index::sounds::search(&db, origin_vision::clap::MODEL, &v, PAGE)? {
+                let video = matches!(
+                    origin_media::kind(&hit.path),
+                    Some(origin_media::Kind::Video)
+                );
+                page.cards.push(Card {
+                    path: hit.path,
+                    kind: if video { "video" } else { "audio" }.into(),
+                    time: Some(hit.at_ms),
+                    detail: format!("Sound similarity {:.3}", hit.score),
+                    preview: waveform(&hit.wave),
+                });
+            }
+            page.count = page.cards.len();
+            page.note=if page.count==0{"No sound windows indexed. Refresh a sound folder."}else{"Click the waveform to preview. Times mark the start of a window of up to ten seconds."}.into();
+        }
         Job::Locate(reference, track) => {
             report("Listening for the reference in the selected track…".into());
             ensure!(
@@ -303,6 +377,28 @@ pub fn run(
             stop.check()?;
             let overview = embed("3 / 5   Photos & previews", &db, &root, stop, &mut report)
                 .context("Name search ready. Visual indexing failed")?;
+            let mut audio_errors = 0;
+            let clap = clap_dir()?;
+            if clap.is_dir() {
+                stop.check()?;
+                report("Loading local sound model…".into());
+                let mut model = None;
+                let counts = origin_index::sounds::index(
+                    &db,
+                    &root,
+                    origin_vision::clap::MODEL,
+                    false,
+                    stop,
+                    |pcm| {
+                        if model.is_none() {
+                            model = Some(origin_vision::clap::Audio::load(&clap)?);
+                        }
+                        model.as_mut().unwrap().encode(pcm)
+                    },
+                    |done, total| report(stage("Sound effects · files", done, total)),
+                )?;
+                audio_errors = counts.failed;
+            }
             report("Sampling video frames…".into());
             stop.check()?;
             let sampled = sampling::run_until(
@@ -322,7 +418,7 @@ pub fn run(
                 "{} indexed   ·   {} unchanged   ·   {} errors",
                 indexed.indexed,
                 indexed.skipped,
-                indexed.failed + sampled.failed + preview_errors
+                indexed.failed + sampled.failed + preview_errors + audio_errors
             );
             stop.check()?;
             match embed("5 / 5   Scene vectors", &db, &root, stop, &mut report) {

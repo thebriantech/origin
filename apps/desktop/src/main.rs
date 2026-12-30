@@ -112,6 +112,13 @@ fn main() -> iced::Result {
                 (Some(q), Some(t)) => Job::Locate(q.into(), t.into()),
                 _ => job,
             };
+            #[cfg(feature = "ui-smoke")]
+            let job = if let Ok(q) = std::env::var("ORIGIN_TEST_SFX") {
+                app.query = q.clone();
+                Job::SoundSearch(library::SoundQuery::Text(q))
+            } else {
+                job
+            };
             let task = if let Job::Add(path) = job {
                 app.imports.update(Control::Add(path))
             } else {
@@ -136,6 +143,8 @@ enum Msg {
     ShowWeak,
     PickImage,
     PickSound,
+    SearchAudio,
+    AudioReference(PathBuf),
     Sound(PathBuf, PathBuf),
     Image(PathBuf),
     All,
@@ -344,6 +353,9 @@ impl App {
             }
             Msg::Cancel => self.busy = false,
             Msg::Sound(q, p) => return self.start(Job::Locate(q, p)),
+            Msg::AudioReference(p) => {
+                return self.start(Job::SoundSearch(library::SoundQuery::File(p)));
+            }
             Msg::Image(p) => return self.start(Job::Visual(Visual::Image(p))),
             Msg::Add(p) => {
                 self.busy = false;
@@ -391,6 +403,23 @@ impl App {
             Msg::All => {
                 self.query.clear();
                 return self.start(Job::Browse(String::new(), 0));
+            }
+            Msg::SearchAudio => {
+                if !self.query.trim().is_empty() {
+                    return self.start(Job::SoundSearch(library::SoundQuery::Text(
+                        self.query.trim().to_owned(),
+                    )));
+                }
+                self.busy = true;
+                return Task::perform(
+                    async {
+                        rfd::FileDialog::new()
+                            .set_title("Search indexed sounds by example")
+                            .add_filter("Reference sound", &["wav", "mp3", "flac"])
+                            .pick_file()
+                    },
+                    |p| p.map_or(Msg::Cancel, Msg::AudioReference),
+                );
             }
             Msg::PickSound => {
                 self.busy = true;
@@ -500,6 +529,7 @@ impl App {
                         .style(button::secondary)
                 ]
                 .spacing(5),
+                self.action("Sound AI", Msg::SearchAudio, false),
                 self.action("Find sound", Msg::PickSound, false),
                 text("SOURCE FOLDERS").size(12).color(DIM),
                 scrollable(folders).height(Fill),
