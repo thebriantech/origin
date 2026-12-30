@@ -10,6 +10,7 @@ ui-smoke = []
 [dependencies]
 anyhow.workspace = true
 dirs = "6"
+origin-vision = { path = "../../crates/origin-vision" }
 origin-index = { path = "../../crates/origin-index" }
 origin-media = { path = "../../crates/origin-media" }
 iced = { version = "0.13.1", default-features = false, features = ["tiny-skia", "image-without-codecs", "fira-sans"] }

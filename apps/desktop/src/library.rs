@@ -1,12 +1,23 @@
 use anyhow::{Context, Result, ensure};
 use iced::widget::image::Handle;
-use origin_index::sampling;
+use origin_index::{
+    sampling,
+    visual::{self, Input},
+};
 use origin_media::sampling::Mode;
+use origin_vision::{MODEL, Vision};
 use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub enum Visual {
+    Text(String),
+    Image(PathBuf),
+}
 
 pub const PAGE: usize = 12;
 #[derive(Debug, Clone)]
 pub enum Job {
+    Visual(Visual),
     Add(PathBuf),
     Browse(String, usize),
 }
@@ -17,6 +28,7 @@ pub struct Card {
     pub time: Option<u64>,
     pub preview: Option<Handle>,
     pub kind: String,
+    pub detail: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -28,6 +40,37 @@ pub struct Page {
     pub title: String,
     pub note: String,
     pub filter: Option<String>,
+}
+
+fn models() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("ORIGIN_MODEL_DIR") {
+        return Ok(path.into());
+    }
+    Ok(std::env::current_exe()?
+        .parent()
+        .context("Missing app folder")?
+        .join("siglip2"))
+}
+
+fn embed(db: &Path, report: &mut impl FnMut(String)) -> Result<visual::Summary> {
+    report("Loading local visual model…".into());
+    let mut vision = Vision::load(&models()?)?;
+    let mut count = 0usize;
+    visual::embed(
+        db,
+        MODEL,
+        |input| {
+            count += 1;
+            if count == 1 || count.is_multiple_of(5) {
+                report(format!("Encoding visual item {count}…"));
+            }
+            match input {
+                Input::Image(p) => vision.image(p),
+                Input::Preview(bytes) => vision.preview(bytes),
+            }
+        },
+        |_, _| {},
+    )
 }
 
 fn database() -> Result<PathBuf> {
@@ -54,6 +97,58 @@ pub fn run(job: Job, mut report: impl FnMut(String)) -> Result<Page> {
     let db = database()?;
     let mut page = Page::default();
     match job {
+        Job::Visual(input) => {
+            ensure!(db.is_file(), "Add a folder before searching.");
+            report("Searching the visual index…".into());
+            let dir = models()?;
+            let hits = match input {
+                Visual::Text(q) => {
+                    page.title = format!("Scenes for “{q}”");
+                    let v = origin_vision::Text::load(&dir)?.query(&q)?;
+                    visual::search(&db, MODEL, &v, PAGE)?
+                }
+                Visual::Image(path) => {
+                    page.title = format!(
+                        "Similar to {}",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    );
+                    let v = Vision::load(&dir)?.image(&path)?;
+                    visual::search_refined(&db, MODEL, &v, PAGE, &path)?
+                }
+            };
+            for hit in hits {
+                let kind = if hit.at_ms.is_some() {
+                    "video"
+                } else {
+                    "image"
+                };
+                let preview = if let Some(ms) = hit.at_ms {
+                    match hit.sample_id {
+                        Some(id) => cached(&db, id),
+                        None => frame(&hit.path, ms),
+                    }
+                } else {
+                    photo(&hit.path)
+                };
+                let review = hit
+                    .refinement
+                    .map(|r| format!(" · {:?}", r.status))
+                    .unwrap_or_default();
+                page.cards.push(Card {
+                    path: hit.path,
+                    preview,
+                    kind: kind.into(),
+                    time: hit.at_ms,
+                    detail: format!("Similarity {:.3}{review}", hit.score),
+                });
+            }
+            page.count = page.cards.len();
+            page.note = if page.count == 0 {
+                "No indexed visuals. Add photos or refresh a video folder.".into()
+            } else {
+                "Ranked candidates   ·   Review the source before using a match.".into()
+            };
+        }
         Job::Add(root) => {
             std::fs::create_dir_all(db.parent().unwrap())?;
             report("Reading file metadata…".into());
@@ -78,6 +173,13 @@ pub fn run(job: Job, mut report: impl FnMut(String)) -> Result<Page> {
                 indexed.skipped,
                 indexed.failed + sampled.failed
             );
+            match embed(&db, &mut report) {
+                Ok(stats) => page.note.push_str(&format!(
+                    "   ·   {} vectors   ·   {} visual errors",
+                    stats.encoded, stats.failed_assets
+                )),
+                Err(e) => page.note = format!("Name search ready. Visual indexing failed: {e}"),
+            }
             browse(&db, &mut page, String::new(), 0)?;
         }
         Job::Browse(q, offset) => {
@@ -134,6 +236,7 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
             time: None,
             preview: None,
             kind,
+            detail: String::new(),
         };
         if card.kind == "video" {
             let id = row["asset_id"].as_i64().context("Missing asset id")?;
@@ -152,6 +255,12 @@ fn browse(db: &Path, page: &mut Page, q: String, offset: usize) -> Result<()> {
         page.cards.push(card);
         Ok(())
     })
+}
+
+fn frame(path: &Path, ms: u64) -> Option<Handle> {
+    let source = origin_media::probe(path).ok()?;
+    let frame = origin_media::frame(&source, ms).ok()?;
+    Some(handle(image::load_from_memory(&frame.png).ok()?))
 }
 
 fn photo(path: &Path) -> Option<Handle> {

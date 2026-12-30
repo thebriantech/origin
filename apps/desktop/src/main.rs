@@ -9,7 +9,7 @@ use iced::{
     },
     window,
 };
-use library::{Job, PAGE, Page};
+use library::{Job, PAGE, Page, Visual};
 use std::path::PathBuf;
 
 const BRAND: &[u8] = include_bytes!("../../../assets/brand/origin.png");
@@ -20,6 +20,31 @@ const DIM: Color = color!(0xa2adbe);
 const ACCENT: Color = color!(0x77e1c4);
 
 fn main() -> iced::Result {
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        // Before starting the renderer or any worker threads, use the bundled
+        // runtime and decoders when present. Only affects this Windows process.
+        let dll = dir.join("onnxruntime.dll");
+        if dll.is_file() {
+            // SAFETY: Windows environment access is thread-safe.
+            unsafe {
+                std::env::set_var("ORT_DYLIB_PATH", dll);
+            }
+        }
+        if dir.join("ffmpeg.exe").is_file() && dir.join("ffprobe.exe").is_file() {
+            let original = std::env::var_os("PATH").unwrap_or_default();
+            if let Ok(paths) = std::env::join_paths(
+                std::iter::once(dir.to_owned()).chain(std::env::split_paths(&original)),
+            ) {
+                // SAFETY: Windows environment access is thread-safe.
+                unsafe {
+                    std::env::set_var("PATH", paths);
+                }
+            }
+        }
+    }
     let logo = ::image::load_from_memory(BRAND).unwrap().thumbnail(96, 96);
     let rgba = logo.to_rgba8();
     let icon = window::icon::from_rgba(rgba.to_vec(), rgba.width(), rgba.height()).ok();
@@ -50,6 +75,15 @@ fn main() -> iced::Result {
             let job = std::env::var_os("ORIGIN_TEST_FOLDER")
                 .map(|p| Job::Add(p.into()))
                 .unwrap_or(job);
+            #[cfg(feature = "ui-smoke")]
+            let job = if let Some(path) = std::env::var_os("ORIGIN_TEST_IMAGE") {
+                Job::Visual(Visual::Image(path.into()))
+            } else if let Ok(q) = std::env::var("ORIGIN_TEST_TEXT") {
+                app.query = q.clone();
+                Job::Visual(Visual::Text(q))
+            } else {
+                job
+            };
             let task = app.start(job);
             (app, task)
         })
@@ -59,6 +93,10 @@ fn main() -> iced::Result {
 enum Msg {
     Query(String),
     Search,
+    Names,
+    PickImage,
+    Image(PathBuf),
+    All,
     Browse(usize),
     Pick,
     Add(PathBuf),
@@ -179,6 +217,10 @@ impl App {
                     return window::get_latest()
                         .then(|id| window::screenshot(id.unwrap()).map(Msg::Snapshot));
                 }
+                return scrollable::snap_to(
+                    scrollable::Id::new("gallery"),
+                    scrollable::RelativeOffset::START,
+                );
             }
             Msg::Progress(s) => self.message = s,
             Msg::Query(s) => self.query = s,
@@ -192,9 +234,31 @@ impl App {
                 }
             }
             Msg::Cancel => self.busy = false,
-            Msg::Add(p) => return self.start(Job::Add(p)),
+            Msg::Image(p) => return self.start(Job::Visual(Visual::Image(p))),
+            Msg::Add(p) => {
+                self.query.clear();
+                return self.start(Job::Add(p));
+            }
             _ if self.busy => {}
-            Msg::Search => return self.start(Job::Browse(self.query.clone(), 0)),
+            Msg::All => {
+                self.query.clear();
+                return self.start(Job::Browse(String::new(), 0));
+            }
+            Msg::PickImage => {
+                self.busy = true;
+                return Task::perform(
+                    async {
+                        rfd::FileDialog::new()
+                            .add_filter("Reference image", &["png", "jpg", "jpeg", "webp"])
+                            .pick_file()
+                    },
+                    |p| p.map_or(Msg::Cancel, Msg::Image),
+                );
+            }
+            Msg::Search if !self.query.trim().is_empty() => {
+                return self.start(Job::Visual(Visual::Text(self.query.trim().to_owned())));
+            }
+            Msg::Names | Msg::Search => return self.start(Job::Browse(self.query.clone(), 0)),
             Msg::Browse(n) => {
                 return self.start(Job::Browse(self.page.filter.clone().unwrap_or_default(), n));
             }
@@ -247,6 +311,7 @@ impl App {
                 .spacing(10)
                 .align_y(Alignment::Center),
                 self.action("+   Add folder", Msg::Pick, true),
+                self.action("All media", Msg::All, false),
                 text("SOURCE FOLDERS").size(12).color(DIM),
                 scrollable(folders).height(Fill),
                 text("Local library   /   MVP").size(13).color(DIM)
@@ -258,12 +323,14 @@ impl App {
         .padding(20)
         .style(|_| skin(PANEL));
         let search = row![
-            text_input("Search file names…", &self.query)
+            text_input("Describe a scene or enter a file name…", &self.query)
                 .on_input(Msg::Query)
                 .on_submit(Msg::Search)
                 .padding(12)
                 .size(16),
-            self.action("Search", Msg::Search, true)
+            self.action("AI search", Msg::Search, true),
+            self.action("File name", Msg::Names, false),
+            self.action("Use image", Msg::PickImage, false)
         ]
         .spacing(10)
         .align_y(Alignment::Center);
@@ -344,7 +411,7 @@ impl App {
                     .time
                     .map(clock)
                     .unwrap_or_else(|| card.kind.to_uppercase());
-                let info = column![
+                let mut info = column![
                     preview,
                     text(short(&name, 26)).size(15),
                     row![
@@ -360,6 +427,9 @@ impl App {
                     .align_y(Alignment::Center)
                 ]
                 .spacing(7);
+                if !card.detail.is_empty() {
+                    info = info.push(text(&card.detail).size(13).color(DIM));
+                }
                 line = line.push(
                     container(info)
                         .width(Fill)
@@ -375,7 +445,10 @@ impl App {
         let content = column![
             search,
             header,
-            scrollable(grid).width(Fill).height(Fill),
+            scrollable(grid)
+                .id(scrollable::Id::new("gallery"))
+                .width(Fill)
+                .height(Fill),
             text(short(&self.message, 120))
                 .size(14)
                 .color(if self.busy { ACCENT } else { DIM })

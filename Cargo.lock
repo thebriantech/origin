@@ -2916,6 +2916,7 @@ dependencies = [
  "image 0.25.10",
  "origin-index",
  "origin-media",
+ "origin-vision",
  "rfd",
 ]
 
