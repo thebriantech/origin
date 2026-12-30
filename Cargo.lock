@@ -2891,6 +2891,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "origin-bench"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "origin-index",
+ "origin-media",
+ "origin-vision",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "origin-cli"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,20 @@
+[package]
+name = "origin-bench"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+origin-index = { path = "../../crates/origin-index" }
+origin-media = { path = "../../crates/origin-media" }
+origin-vision = { path = "../../crates/origin-vision" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
