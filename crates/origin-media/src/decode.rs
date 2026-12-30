@@ -78,11 +78,23 @@ pub(crate) fn window(
     stream(path, Some(center_us), visit)
 }
 
+fn decode_threads(logical: usize, seeking: bool) -> usize {
+    if seeking {
+        2
+    } else {
+        (logical / 2).clamp(1, 6)
+    }
+}
+
 fn stream(
     path: &Path,
     center_us: Option<u64>,
     visit: impl FnMut(&Pixels) -> Result<()>,
 ) -> Result<u64> {
+    let threads = decode_threads(
+        thread::available_parallelism().map_or(4, usize::from),
+        center_us.is_some(),
+    );
     let mut cmd = super::media_command("ffmpeg");
     cmd.args([
         "-hide_banner",
@@ -94,7 +106,7 @@ fn stream(
         "-copyts",
         "-start_at_zero",
         "-threads",
-        "2",
+        &threads.to_string(),
         "-filter_threads",
         "1",
     ]);
@@ -175,6 +187,14 @@ fn stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bounded_decode_parallelism() {
+        assert_eq!(decode_threads(1, false), 1);
+        assert_eq!(decode_threads(8, false), 4);
+        assert_eq!(decode_threads(24, false), 6);
+        assert_eq!(decode_threads(24, true), 2);
+    }
+
     #[test]
     fn seek_window_preserves_playback_clock() -> Result<()> {
         let tmp = tempfile::tempdir()?;
