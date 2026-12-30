@@ -42,7 +42,7 @@ The identifiers below are local backlog references. No GitHub issues are require
 | O-06 | Decide the alpha scope | Record which configuration wins, what failed and whether source verification is ready. Update the architecture decisions | O-05 |
 | O-07 | Test Iced with wgpu and tiny-skia | Build on all three desktop OS families. Test the same virtualized gallery and preview in both modes where available. Document unsupported configurations and manual gaps | Independent of O-01 to O-06 |
 
-**Current implementation** — O-01 and O-02 have a synthetic development fixture and a manually checked timestamp. O-03.1 adds a [persistent metadata catalog](../README.md#index-a-folder). No personal footage or model weights are included. Real archive throughput and retrieval accuracy remain unmeasured.
+**Current implementation** — O-01 and O-02 have a synthetic development fixture and a manually checked timestamp. O-03.1 adds a [persistent metadata catalog](../README.md#index-a-folder). O-03.2 adds [adaptive and fixed sampling](SAMPLING.md), cached previews and per-video recovery. No personal footage or model weights are included. Real archive throughput and retrieval accuracy remain unmeasured.
 
 ## Follow-up backlog
 

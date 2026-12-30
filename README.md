@@ -4,7 +4,7 @@
 <h1 align="center">Origin</h1>
 <p align="center">Find the original image, video frame or sound effect in your local media library.</p>
 
-**Status — Rust CLI prototype.** Index local metadata, find exact copies and export video previews. Semantic search, the desktop app and MCP are planned.
+**Status — Rust CLI prototype.** Index local metadata, find exact copies, sample video and export cached previews. Semantic search, the desktop app and MCP are planned.
 
 ## Run the prototype
 
@@ -25,6 +25,9 @@ Open `preview.png`. The clock in the frame should read **1.200**. The clip start
 | Command | Output |
 | --- | --- |
 | `index <folder>` | Create or update the persistent SQLite catalog and report file counts and bytes hashed. |
+| `sample <folder>` | Select frames from indexed videos. Use `--interval-ms 1000` for a fixed grid. |
+| `samples [--asset-id <id>]` | One JSON record per selection with the timestamp, reason, hash and cache size. |
+| `thumbnail <sample_id> --output <new.jpg>` | Export a cached JPEG, even with the source drive disconnected. |
 | `status` | One JSON line per source folder with availability and job counts. |
 | `list [--duplicates]` | Stored locations, metadata, SHA-256 digests and errors. The optional filter shows all ready locations sharing a digest. |
 | `scan <folder>` | One JSON line per readable image, video or audio file. Reports errors on stderr, continues scanning and exits with failure if any file failed. |
@@ -51,6 +54,18 @@ For a real library, build with `cargo build --release --locked`, then run `origi
 - Repeat `index` after interruption or after adding files. It walks the folder again, skipping completed files with the same size and modification time. Use `--verify` to force a full read if those attributes may have been preserved during edits.
 - A damaged file leaves a failed job and a nonzero exit code. Inspect `list` for errors. The next scan retries failures. Missing files retain their last metadata. Exact copies are kept at all locations. Nothing is deleted from your media folders.
 - Run `status` to check disconnected drives. The catalog stays readable offline. Reconnect at the same path and rerun `index`. A different folder or drive at that path is rejected. Automatic remapping to new drive letters is pending.
+
+## Sample indexed videos
+
+After the indexing example, use the same folder and catalog. The first command detects changes and saves previews. The second prints the sample IDs. Replace `1` with a listed ID that has a nonzero thumbnail size.
+
+```sh
+cargo run --locked -- sample smoke/gallery --db smoke/demo.db
+cargo run --locked -- samples --db smoke/demo.db
+cargo run --locked -- thumbnail 1 --output smoke/shot.jpg --db smoke/demo.db
+```
+
+Repeat `sample` to skip completed videos. Changing the sampling mode replaces the prior selection for each successfully sampled clip. The default cache holds up to 256 MiB of JPEG data across all folders. Set `--cache-mib 0` to evict all cached JPEGs and keep the timestamps and hashes. Use `--refresh` with a larger budget to regenerate previews. See the [sampling benchmark and recovery details](docs/SAMPLING.md).
 
 ## Planned workflow
 

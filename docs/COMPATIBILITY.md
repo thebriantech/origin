@@ -4,12 +4,12 @@
 
 ## CLI validation
 
-Results at commit `67ddc84` using synthetic media and the locked workspace dependencies.
+Results at commit `2992a63` using synthetic media and the locked workspace dependencies, including [video sampling and catalog migration](SAMPLING.md).
 
 | OS | Rust | FFmpeg and ffprobe | Workspace tests | Formatting and Clippy |
 |---|---|---|---|---|
-| Windows x86-64 | 1.101.0 | 9.1 | 12 passed | Passed |
-| Ubuntu 24.04.4 LTS x86-64 | 1.95.0 | 6.1.1 | 12 passed | Passed |
+| Windows x86-64 | 1.101.0 | 9.1 | 18 passed | Passed |
+| Ubuntu 24.04.4 LTS x86-64 | 1.95.0 | 6.1.1 | 18 passed | Passed |
 | macOS | — | — | Untested | Untested |
 
 To repeat the checks, run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`.
