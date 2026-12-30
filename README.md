@@ -4,7 +4,7 @@
 <h1 align="center">Origin</h1>
 <p align="center">Find the original image, video frame or sound effect in your local media library.</p>
 
-**Status — Rust CLI prototype.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Sound search, the desktop app and MCP are planned.
+**Status — Rust CLI prototype.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Try experimental sound matching on a single track. The desktop app and MCP are planned.
 
 ## Run the prototype
 
@@ -31,6 +31,7 @@ Open `preview.png`. The clock in the frame should read **1.200**. The clip start
 | `embed` | Encode photos and sampled video frames across the catalog. Requires the optional [vision pack](docs/VISION.md). |
 | `search --text <description>` | Rank visual candidates, including direct Vietnamese and English queries. |
 | `search --image <image>` | Rank candidates for a saved screenshot or crop. Both query modes support `--limit 5`. |
+| `locate-sound <effect.wav> <track.mp4>` | Find the strongest candidate timestamp for a 20 ms to 10 s reference. A correlation below 0.35 returns null. Review the [mixed audio results](docs/SOUND.md#overlapping-soundtrack-experiment) before interpreting a hit. |
 | `status` | One JSON line per source folder with availability and job counts. |
 | `list [--duplicates]` | Stored locations, metadata, SHA-256 digests and errors. The optional filter shows all ready locations sharing a digest. |
 | `scan <folder>` | One JSON line per readable image, video or audio file. Reports errors on stderr, continues scanning and exits with failure if any file failed. |

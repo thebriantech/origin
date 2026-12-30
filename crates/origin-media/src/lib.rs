@@ -1,4 +1,5 @@
 //! Local metadata and thumbnail decoding, independent of the desktop UI.
+pub mod audio;
 mod decode;
 pub mod matching;
 pub mod sampling;

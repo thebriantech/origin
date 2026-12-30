@@ -26,6 +26,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Find a candidate timestamp for a short sound in a video or recording.
+    LocateSound { reference: PathBuf, track: PathBuf },
     /// Encode all indexed images and sampled video frames, skipping completed work.
     Embed,
     /// Find visually similar sources by description or reference image.
@@ -144,6 +146,10 @@ fn main() -> Result<()> {
             .context("specify --model-dir or set ORIGIN_MODEL_DIR (see docs/VISION.md)")
     };
     match cli.command {
+        Action::LocateSound { reference, track } => {
+            let hit = origin_media::audio::locate(&reference, &track)?;
+            writeln!(out, "{}", json!({"track":track, "candidate": hit}))?;
+        }
         Action::Embed => {
             let db = catalog()?;
             ensure!(db.is_file(), "run index before embed");
