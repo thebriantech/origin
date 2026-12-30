@@ -18,6 +18,17 @@ Each pass writes a checkpoint summary. `index.json` contains the combined report
 
 For a mounted NAS or Nextcloud folder, keep the database on a local SSD and record mount type and sync state separately. Reading cloud placeholders can trigger full downloads. Measure local, mounted and already synchronized media separately. A short run cannot validate sustained transfers, disconnect recovery or a multi-terabyte archive.
 
+### Windows helper
+
+Place [benchmark-windows.ps1](../scripts/benchmark-windows.ps1) next to `origin-bench.exe`. It expects the [Windows desktop pack](DESKTOP.md) in a sibling folder named `Origin-MVP`. Override the path with `-Runtime` as needed. Use an existing local directory for results. The helper runs two passes and writes an HTML report in a new timestamped directory.
+
+```powershell
+./benchmark-windows.ps1 -Source 'D:\Footage' -Mode Catalog -Vietnamese
+./benchmark-windows.ps1 -Source 'D:\Small set' -Mode Full -Vietnamese
+```
+
+`Catalog` scans metadata and hashes only. `Preview` also indexes posters and photos with SigLIP. `Full` adds adaptive scene search and standalone audio with CLAP.
+
 ## Real indexing on controlled video files
 
 ```sh
