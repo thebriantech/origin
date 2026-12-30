@@ -844,6 +844,7 @@ dependencies = [
  "dirs",
  "origin-index",
  "origin-media",
+ "origin-vision",
  "serde_json",
  "tempfile",
  "walkdir",

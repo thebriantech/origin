@@ -1,6 +1,8 @@
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
+use origin_index::visual::{self, Input};
 use origin_media::{frame, kind, probe};
+use origin_vision::{MODEL, Text, Vision};
 use serde_json::json;
 use std::{
     fs::File,
@@ -10,21 +12,32 @@ use std::{
 use walkdir::WalkDir;
 
 #[derive(Parser)]
-#[command(
-    name = "origin",
-    version,
-    about = "Inspect local media and extract frame previews"
-)]
+#[command(name = "origin", version, about = "Index and search local media")]
 struct Cli {
     /// SQLite catalog for indexing and sampling. Defaults to local app data.
     #[arg(long, global = true)]
     db: Option<PathBuf>,
+    /// Local SigLIP 2 directory for embed and search. Defaults to ORIGIN_MODEL_DIR.
+    #[arg(long, global = true)]
+    model_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Action,
 }
 
 #[derive(Subcommand)]
 enum Action {
+    /// Encode all indexed images and sampled video frames, skipping completed work.
+    Embed,
+    /// Find visually similar sources by description or reference image.
+    Search {
+        #[arg(long, required_unless_present = "text", conflicts_with = "text")]
+        image: Option<PathBuf>,
+        #[arg(long, required_unless_present = "image")]
+        text: Option<String>,
+        /// Number of sources to return, with one best frame per video.
+        #[arg(long,default_value_t=5,value_parser=clap::value_parser!(u32).range(1..=100))]
+        limit: u32,
+    },
     /// Persist metadata, skip unchanged files and retry unfinished jobs.
     Index {
         folder: PathBuf,
@@ -122,7 +135,62 @@ fn main() -> Result<()> {
             .or_else(|| dirs::data_local_dir().map(|d| d.join("Origin").join("library.sqlite3")))
             .context("cannot locate app data, specify --db")
     };
+    let model_dir = || {
+        cli.model_dir
+            .or_else(|| std::env::var_os("ORIGIN_MODEL_DIR").map(PathBuf::from))
+            .context("specify --model-dir or set ORIGIN_MODEL_DIR (see docs/VISION.md)")
+    };
     match cli.command {
+        Action::Embed => {
+            let db = catalog()?;
+            ensure!(db.is_file(), "run index before embed");
+            let mut model = Vision::load(&model_dir()?)?;
+            let mut count = 0;
+            let mut last = std::time::Instant::now();
+            let stats = visual::embed(
+                &db,
+                MODEL,
+                |input| {
+                    let vector = match input {
+                        Input::Image(path) => model.image(path)?,
+                        Input::Preview(jpeg) => model.preview(jpeg)?,
+                    };
+                    count += 1;
+                    if last.elapsed().as_secs() >= 2 {
+                        eprintln!("{count} encoded");
+                        last = std::time::Instant::now();
+                    }
+                    Ok(vector)
+                },
+                |path, e| eprintln!("{}: {e:#}", path.display()),
+            )?;
+            writeln!(out, "{}", serde_json::to_string(&stats)?)?;
+            if stats.unsampled_videos > 0 {
+                eprintln!("Run sample on folders with unsampled videos, then rerun embed.");
+            }
+            ensure!(
+                stats.failed_assets == 0,
+                "{} asset(s) failed",
+                stats.failed_assets
+            );
+        }
+        Action::Search { image, text, limit } => {
+            let db = catalog()?;
+            ensure!(db.is_file(), "run index and embed before search");
+            let dir = model_dir()?;
+            let query = match (image, text) {
+                (Some(path), None) => Vision::load(&dir)?.image(&path)?,
+                (None, Some(prompt)) => Text::load(&dir)?.query(&prompt)?,
+                _ => anyhow::bail!("specify one of --image or --text"),
+            };
+            let hits = visual::search(&db, MODEL, &query, limit as usize)?;
+            if hits.is_empty() {
+                eprintln!("No indexed visuals for this model. Run sample and embed.");
+            }
+            for hit in hits {
+                writeln!(out, "{}", serde_json::to_string(&hit)?)?;
+            }
+        }
         Action::Index {
             folder,
             workers,
