@@ -1,3 +1,4 @@
+mod corpus;
 mod ingest;
 mod report;
 mod search;
@@ -21,6 +22,8 @@ struct Cli {
 enum Command {
     /// Read real media into a new benchmark catalog and repeat the scan.
     Index(ingest::Args),
+    /// Encode controlled video files with FFmpeg for real pipeline tests.
+    Corpus(corpus::Args),
     /// Create a synthetic SQLite catalog without touching any media files.
     Generate(synthetic::Generate),
     /// Benchmark exact search or filename filters with verified queries.
@@ -32,6 +35,7 @@ enum Command {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Index(opts) => ingest::run(opts),
+        Command::Corpus(opts) => corpus::run(opts),
         Command::Report(opts) => report::run(opts),
         Command::Generate(opts) => synthetic::generate(opts),
         Command::Search(opts) => search::run(opts),

@@ -56,7 +56,7 @@ fn render(v: &Value, vi: bool, index: usize) -> Result<String> {
         html.push_str("<b> · DEBUG</b>");
     }
     match v["mode"].as_str() {
-        Some("real-index") => {
+        Some("real-index" | "generated-index") => {
             let passes = v["passes"].as_array().context("missing passes")?;
             ensure!(!passes.is_empty(), "no passes");
             let first = &passes[0];
@@ -68,11 +68,19 @@ fn render(v: &Value, vi: bool, index: usize) -> Result<String> {
                     .context("invalid size")?;
             }
             html += &format!(
-                "<h2>{} · {} {} · {:.2} GiB</h2><p>{} {} &nbsp; {} {} &nbsp; {} {} · {:.1} {} · {} {}</p>",
-                tr("Real indexing", "Lập chỉ mục thật"),
+                "<h2>{} · {} {} · {}</h2><p>{} {} &nbsp; {} {} &nbsp; {} {} · {:.1} {} · {} {}</p>",
+                if v["mode"] == "generated-index" {
+                    tr("Indexing generated clips", "Lập chỉ mục video tạo thử")
+                } else {
+                    tr("Real indexing", "Lập chỉ mục thật")
+                },
                 n(&first["catalog"]["counts"]["discovered"])?,
                 tr("files", "tệp"),
-                bytes as f64 / 1073741824.,
+                if bytes >= 1073741824 {
+                    format!("{:.2} GiB", bytes as f64 / 1073741824.)
+                } else {
+                    format!("{:.2} MiB", bytes as f64 / 1048576.)
+                },
                 first["ready"]["image"]["files"].as_u64().unwrap_or(0),
                 tr("images", "ảnh"),
                 first["ready"]["audio"]["files"].as_u64().unwrap_or(0),

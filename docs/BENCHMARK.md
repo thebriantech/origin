@@ -18,6 +18,17 @@ Each pass writes a checkpoint summary. `index.json` contains the combined report
 
 For a mounted NAS or Nextcloud folder, keep the database on a local SSD and record mount type and sync state separately. Reading cloud placeholders can trigger full downloads. Measure local, mounted and already synchronized media separately. A short run cannot validate sustained transfers, disconnect recovery or a multi-terabyte archive.
 
+## Real indexing on controlled video files
+
+```sh
+origin-bench corpus --out /tmp/clips --clips 6 --seconds 10 --fps 24 --height 720
+origin-bench index /tmp/clips/media --generated --out /tmp/controlled --scenes --vision-dir models/siglip2
+```
+
+The corpus command physically encodes MP4 videos. It cycles through a still frame, motion, and a color inversion every half second. Set `--pattern still`, `motion` or `cuts` for a single pattern. Use `--codec mpeg4` (default), `libx264` or `libx265` when available. Each clip carries an ID. Repeated patterns can share visual content. Generation is separate from the timed run. `--generated` labels the report, leaving the actual indexing path unchanged.
+
+These files exercise real filesystem reads, SHA-256, ffprobe, decoding, adaptive sampling and optional image inference. They omit audio. Their compression, network behavior and visual diversity cannot establish performance on an entire archive. Check available storage before increasing the count or duration. Keep `fixture.json` with the measurements to reproduce the settings.
+
 ## Repeatable synthetic search
 
 ```sh

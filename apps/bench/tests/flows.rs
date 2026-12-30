@@ -98,3 +98,37 @@ fn generated_catalog_searches_frames_and_names_with_multiple_readers() {
         assert_eq!(data["workers"], 3);
     }
 }
+
+#[test]
+fn generated_files_exercise_real_decoder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("source");
+    let out = tmp.path().join("results");
+    let result = Command::new(BIN)
+        .args([
+            "corpus",
+            "--height",
+            "360",
+            "--seconds",
+            "1",
+            "--fps",
+            "6",
+            "--out",
+        ])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let result = Command::new(BIN)
+        .arg("index")
+        .arg(dir.join("media"))
+        .args(["--generated", "--scenes", "--passes", "1", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let data: Value = serde_json::from_slice(&fs::read(out.join("index.json")).unwrap()).unwrap();
+    assert_eq!(data["mode"], "generated-index");
+    assert_eq!(data["passes"][0]["ready"]["video"]["duration_ms"], 3000);
+    assert_eq!(data["passes"][0]["sampling"]["counts"]["decoded"], 18);
+}

@@ -13,6 +13,9 @@ pub struct Args {
     workers: u8,
     #[arg(long,default_value_t=2,value_parser=clap::value_parser!(u8).range(1..=20))]
     passes: u8,
+    /// Label the run as generated media in reports.
+    #[arg(long)]
+    generated: bool,
     /// Enable video posters. Implied by --scenes or --vision-dir.
     #[arg(long)]
     posters: bool,
@@ -173,7 +176,7 @@ pub fn run(args: Args) -> Result<()> {
         .ok()
         .and_then(|r| String::from_utf8(r.stdout).ok())
         .and_then(|s| s.lines().next().map(str::to_owned));
-    let result = json!({"schema":1,"mode":"real-index","host":environment(),"workers":args.workers,
+    let result = json!({"schema":1,"mode":if args.generated {"generated-index"}else{"real-index"},"host":environment(),"workers":args.workers,
         "ffmpeg":version,"tracks":args.tracks,"vision_model":args.vision_dir.map(|_|origin_vision::MODEL),
         "sound_model":args.clap_dir.map(|_|audio::MODEL),"passes":passes,"stage_failures":errors});
     save(&dir, "index.json", &result)?;
