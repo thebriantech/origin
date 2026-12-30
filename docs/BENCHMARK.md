@@ -62,3 +62,7 @@ origin-bench report /tmp/first-scan /tmp/deep-scan /tmp/names /tmp/serial /tmp/s
 ```
 
 Add `--vi` for Vietnamese. The HTML is self-contained. Each input must contain one `index.json` or `search.json`. The colored strip shows how the first indexing pass spent its time. Report files are created without overwriting previous results. Use a consistent build, provider, data set, worker count and machine, and avoid simultaneous jobs for controlled comparisons.
+
+## Optional approximate-search experiment
+
+For generated one-vector-per-still catalogs only, install NumPy and `usearch==2.26.6` in an isolated Python environment. Run `python benchmarks/ann.py /tmp/stills --threads 6`. The graph uses HNSW, float32 cosine similarity, connectivity 16 and construction expansion 128. Report recall against exhaustive top-12 using independent random queries. The experiment excludes database fetch and metadata hydration from graph latency. Graph construction is multithreaded, so results can vary across builds. Random high-dimensional vectors measure a stress case. Repeat on labeled, authorized media before making quality claims.
