@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod appearance;
 use appearance::{Appearance, Palette};
+mod details;
 mod gallery;
 mod icons;
 mod imports;
@@ -193,6 +194,7 @@ enum Msg {
     Sheet(u64, skim::Frames),
     Advance(u64),
     ToggleTheme,
+    ToggleDetails,
     Width(f32),
     Focus,
     Mode(Mode),
@@ -401,6 +403,11 @@ impl App {
                 return text_input::focus(text_input::Id::new("query"));
             }
             Msg::Mode(_) => {}
+            Msg::ToggleDetails => {
+                if let Some(v) = &mut self.viewer {
+                    v.toggle_details();
+                }
+            }
             Msg::ToggleTheme => {
                 if self.appearance.toggle().is_err() {
                     self.message =

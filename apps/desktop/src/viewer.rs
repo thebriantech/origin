@@ -1,8 +1,9 @@
 use super::*;
+use crate::details::Details;
 use anyhow::{Context, Result, ensure};
 use iced::widget::column;
 use origin_media::Kind;
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 #[derive(Debug, Clone)]
 pub struct Preview {
@@ -11,7 +12,7 @@ pub struct Preview {
     at: u64,
 }
 
-fn decode(path: &Path, at: u64) -> Result<Preview> {
+fn decode(path: &Path, at: u64, source: Option<&origin_media::Source>) -> Result<Preview> {
     ensure!(path.is_file(), "Reconnect the drive or refresh the source.");
     if origin_media::kind(path) == Some(Kind::Image) {
         let img = library::oriented(path).context("Cannot decode this image")?;
@@ -21,7 +22,7 @@ fn decode(path: &Path, at: u64) -> Result<Preview> {
             at: 0,
         });
     }
-    let src = origin_media::probe(path)?;
+    let src = source.context("Cannot read media streams. Reconnect or refresh the source.")?;
     let end = src.duration_ms.unwrap_or_default().max(0) as u64;
     let at = at.min(end.saturating_sub(1));
     if src.kind == Kind::Audio {
@@ -36,8 +37,8 @@ fn decode(path: &Path, at: u64) -> Result<Preview> {
             at,
         });
     }
-    let f = origin_media::viewer_frame(&src, at)
-        .or_else(|_| origin_media::viewer_frame(&src, at.saturating_sub(250)))?;
+    let f = origin_media::viewer_frame(src, at)
+        .or_else(|_| origin_media::viewer_frame(src, at.saturating_sub(250)))?;
     Ok(Preview {
         frame: large(::image::load_from_memory(&f.png)?),
         end,
@@ -58,6 +59,8 @@ fn large(img: ::image::DynamicImage) -> image::Handle {
 #[derive(Debug, Clone, Default)]
 pub struct Clip {
     frames: skim::Frames,
+    source: Option<Arc<origin_media::Source>>,
+    details: Details,
 }
 
 impl Clip {
@@ -69,7 +72,19 @@ impl Clip {
         } else {
             vec![]
         };
-        Self { frames }
+        let source = if origin_media::kind(path) == Some(Kind::Image) {
+            None
+        } else {
+            origin_media::probe(path).ok().map(Arc::new)
+        };
+        let details = asset
+            .and_then(|id| Details::indexed(&library::database().ok()?, id, path))
+            .unwrap_or_else(|| Details::live(path, source.as_deref()));
+        Self {
+            frames,
+            source,
+            details,
+        }
     }
 
     fn nearest(&self, ms: u64) -> Option<&(u64, image::Handle)> {
@@ -82,13 +97,27 @@ impl Clip {
             .frames
             .len()
             .min((width / 108.).floor().max(2.) as usize);
-        let positions: Vec<_> = (0..count)
+        let mut positions: Vec<_> = (0..count)
             .map(|i| i * (self.frames.len() - 1) / count.saturating_sub(1).max(1))
             .collect();
-        let selected = positions
+        let selected = self
+            .frames
             .iter()
-            .min_by_key(|&&i| self.frames[i].0.abs_diff(ms))
-            .copied();
+            .enumerate()
+            .min_by_key(|(_, frame)| frame.0.abs_diff(ms))
+            .map(|(i, _)| i);
+        if let Some(index) = selected
+            && let Err(right) = positions.binary_search(&index)
+        {
+            // Retain the exact scene shown on the canvas even in a narrow window.
+            let left = right - 1;
+            let replace = if index - positions[left] < positions[right] - index {
+                left
+            } else {
+                right
+            };
+            positions[replace] = index;
+        }
         for i in positions {
             let (time, handle) = &self.frames[i];
             let active = selected == Some(i);
@@ -124,6 +153,7 @@ impl Clip {
 
 pub struct Viewer {
     origin: u64,
+    details_open: bool,
     clip: Option<Clip>,
     dragging: bool,
     queued: bool,
@@ -140,6 +170,7 @@ impl App {
         self.viewer = Some(Viewer {
             path,
             origin: at,
+            details_open: true,
             clip: None,
             dragging: false,
             queued: false,
@@ -177,7 +208,10 @@ impl App {
         let id = self.preview_id;
         let path = v.path.clone();
         let at = v.cursor;
-        let initial = v.clip.is_none();
+        let source = v.clip.as_ref().and_then(|c| c.source.clone());
+        // Retry probing if an offline source has reconnected.
+        let initial =
+            v.clip.is_none() || source.is_none() && origin_media::kind(&path) != Some(Kind::Image);
         let asset = self
             .page
             .cards
@@ -187,7 +221,12 @@ impl App {
         Task::perform(
             async move {
                 let clip = initial.then(|| Clip::load(asset, &path));
-                (clip, decode(&path, at).map_err(|e| format!("{e:#}")))
+                let src = clip
+                    .as_ref()
+                    .and_then(|c| c.source.as_deref())
+                    .or(source.as_deref());
+                let result = decode(&path, at, src).map_err(|e| format!("{e:#}"));
+                (clip, result)
             },
             move |(clip, result)| Msg::Decoded(id, clip, result),
         )
@@ -202,6 +241,8 @@ impl App {
             return Task::none();
         }
         if let Some(v) = &mut self.viewer {
+            #[cfg(feature = "ui-smoke")]
+            let first = v.clip.is_none();
             v.pending = false;
             if let Some(clip) = clip {
                 v.clip = Some(clip)
@@ -225,10 +266,11 @@ impl App {
             }
             #[cfg(feature = "ui-smoke")]
             if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
-                if std::env::var_os("ORIGIN_TEST_SCRUB").is_some()
-                    && v.cursor == v.origin
-                    && v.end > 1
-                {
+                if first && std::env::var_os("ORIGIN_TEST_JUMP").is_some() && v.end > 1 {
+                    let target = v.end / 3;
+                    return self.update(Msg::Jump(target));
+                }
+                if std::env::var_os("ORIGIN_TEST_SCRUB").is_some() && v.end > 1 {
                     let target = v.end / 3;
                     self.scrub(target);
                 }
@@ -240,15 +282,29 @@ impl App {
 }
 
 impl Viewer {
+    pub fn toggle_details(&mut self) {
+        self.details_open = !self.details_open;
+    }
     pub fn view<'a>(&'a self, app: &'a App) -> Element<'a, Msg> {
         let p = app.appearance.palette();
         let title = self.path.file_name().unwrap_or_default().to_string_lossy();
         let path = library::display_path(&self.path);
         let header = row![
             app.action("Back", Msg::Back, false),
-            text(short(&title, 47)).size(19),
+            text(short(&title, if app.width < 1080. { 26 } else { 42 }))
+                .font(gallery::bold())
+                .size(18),
             horizontal_space(),
             app.theme_switch(),
+            app.action(
+                if self.details_open {
+                    "Hide details"
+                } else {
+                    "File details"
+                },
+                Msg::ToggleDetails,
+                false
+            ),
             app.action("Copy path", Msg::Copy(path.clone()), false),
             app.action("Show file", Msg::Show(self.path.clone()), false)
         ]
@@ -273,15 +329,26 @@ impl Viewer {
         } else {
             text("Loading preview…").color(p.dim).into()
         };
-        let mut body = column![
-            header,
-            text(short(&path, 103)).size(13).color(p.dim),
-            container(content)
-                .center_x(Fill)
-                .center_y(Fill)
-                .style(move |_| skin(p.panel))
-        ]
-        .spacing(15);
+        let surface = if origin_media::kind(&self.path) == Some(Kind::Audio) {
+            iced::color!(0x1c1e27)
+        } else {
+            p.panel
+        };
+        let canvas = container(content)
+            .center_x(Fill)
+            .center_y(Fill)
+            .style(move |_| skin(surface));
+        let mut stage = row![canvas].spacing(16).height(Fill);
+        if self.details_open
+            && let Some(clip) = &self.clip
+        {
+            stage = stage.push(clip.details.panel(
+                &self.path,
+                p,
+                if app.width < 1080. { 258. } else { 294. },
+            ));
+        }
+        let mut body = column![header, stage].spacing(15);
         if let Some(clip) = &self.clip
             && !clip.frames.is_empty()
         {
@@ -292,7 +359,13 @@ impl Viewer {
                 iced::widget::slider(0.0..=(self.end - 1) as f64, self.cursor as f64, |v| {
                     Msg::Scrub(v as u64)
                 })
-                .on_release(Msg::Seek);
+                .on_release(Msg::Seek)
+                .style(move |theme, status| {
+                    let mut style = iced::widget::slider::default(theme, status);
+                    style.rail.backgrounds = (p.accent.into(), p.edge.into());
+                    style.handle.background = p.accent.into();
+                    style
+                });
             let play = button(text("Play 10 s"))
                 .padding([10, 15])
                 .style(move |_, s| style(p, true, s))
@@ -358,9 +431,9 @@ impl Viewer {
 fn inspect_still_and_missing_source() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("test.png");
-    assert!(decode(&file, 0).is_err());
+    assert!(decode(&file, 0, None).is_err());
     ::image::RgbImage::new(640, 360).save(&file).unwrap();
-    let p = decode(&file, 0).unwrap();
+    let p = decode(&file, 0, None).unwrap();
     assert_eq!((p.at, p.end), (0, 0));
 }
 #[test]

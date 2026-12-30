@@ -24,6 +24,10 @@ The gallery adapts from two to six columns. In the browser the play badge shows 
 
 Rest the pointer on a video thumbnail to cycle silently through up to 12 cached scene images. Move horizontally across it to choose a frame. The Preview badge shows the actual time. Click to audition that position or move off the thumbnail to restore the original match. Clicking the filename still opens the match. Skimming uses the local catalog only. Videos without cached scene JPEGs keep their normal thumbnail.
 
+### File details
+
+Open a result by filename to see its format, size, dimensions, duration, codecs, rotation and full location when available. **Saved in library** describes the indexed snapshot, which may differ from an edited original until you refresh the folder. **Source file** is used for files outside the catalog. **Hide details** gives the preview more space. **File details** restores the panel. The viewer reuses the media probe while you seek. Close and reopen it after replacing a file.
+
 ### Timeline
 
 Open a result by filename. Click a frame in the filmstrip or drag the slider. The main preview follows the nearest cached scene while dragging and displays its actual timestamp in the footer. On release Origin requests the original frame. If you seek again during decoding, only the latest position remains queued. **Return to match** restores the original result position. For a result at zero the button reads **Start**. Without cached frames the slider still seeks on release. Disconnected originals can only show cached images.
@@ -64,7 +68,7 @@ For all search modes, add `-Clap ./models/clap -Language ./models/multilingual -
 
 The script needs a fresh destination. It copies binaries and model data locally. It does not include user data, sample media or a database. Keep the folder together. This is an unsigned developer build. Distribution, third-party license review, installer and update handling remain release work.
 
-For development, `cargo run --locked -p origin-desktop` also works with the CLI model and runtime environment variables. To exercise the renderer with a separate test catalog, enable the optional feature below. Use a new snapshot file on each run. Set `ORIGIN_TEST_WINDOW=small` or `wide` to exercise the 940×580 or 1440×850 layout in this test build. The test build closes after saving the first completed job. It also accepts `ORIGIN_TEST_TEXT`, `ORIGIN_TEST_IMAGE` or a pair of `ORIGIN_TEST_SOUND` and `ORIGIN_TEST_TRACK` in place of the folder.
+For development, `cargo run --locked -p origin-desktop` also works with the CLI model and runtime environment variables. To exercise the renderer with a separate test catalog, enable the optional feature below. Use a new snapshot file on each run. Set `ORIGIN_TEST_WINDOW=small` or `wide` to exercise the 940×580 or 1440×850 layout in this test build. For video QA, set `ORIGIN_TEST_HOVER=1` on a results page whose first video has multiple cached scenes, or use `ORIGIN_TEST_INSPECT=1` to open the first result. In the inspector, add `ORIGIN_TEST_SCRUB=1` for a drag preview or `ORIGIN_TEST_JUMP=1` for a seek to one third of the duration. The test build closes after saving the first completed job. It also accepts `ORIGIN_TEST_TEXT`, `ORIGIN_TEST_IMAGE` or a pair of `ORIGIN_TEST_SOUND` and `ORIGIN_TEST_TRACK` in place of the folder.
 
 ```powershell
 $env:ORIGIN_DESKTOP_DB = "$PWD/smoke/desktop-test.db"
