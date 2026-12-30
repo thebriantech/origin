@@ -26,6 +26,18 @@ fn tools() -> Value {
             json!(["query"]),
         ),
         (
+            "search_words",
+            "Find a literal OCR or spoken phrase",
+            json!({"query":q,"limit":limit}),
+            json!(["query"]),
+        ),
+        (
+            "search_sounds",
+            "Rank sound windows by a description",
+            json!({"query":q,"limit":limit}),
+            json!(["query"]),
+        ),
+        (
             "search_scenes",
             "Rank indexed images and video frames from a description",
             json!({"query":q,"limit":limit}),
@@ -154,6 +166,24 @@ impl Server<'_> {
                 return Ok(
                     json!({"content":[{"type":"image","mimeType":"image/jpeg","data":base64::encode(jpeg)}]}),
                 );
+            }
+            "search_words" => {
+                for h in origin_index::words::search(self.db, query, limit)? {
+                    rows.push(json!({"asset_id":h.asset_id,"at_ms":h.at_ms,"source":h.source,"text":h.text}));
+                }
+            }
+            "search_sounds" => {
+                let dir = std::env::var_os("ORIGIN_CLAP_DIR")
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| self.model?.parent().map(|p| p.join("clap")))
+                    .context("configure ORIGIN_CLAP_DIR")?;
+                let v = origin_vision::clap::text(&dir, query)
+                    .map_err(|_| anyhow::anyhow!("unable to encode sound query"))?;
+                for h in
+                    origin_index::sounds::search(self.db, origin_vision::clap::MODEL, &v, limit)?
+                {
+                    rows.push(json!({"asset_id":h.asset_id,"at_ms":h.at_ms,"score":h.score}));
+                }
             }
             "search_scenes" | "search_similar" => {
                 let vector = if let Some(id) = asset {
@@ -290,7 +320,7 @@ fn read_only_session() -> Result<()> {
         .collect();
     assert_eq!(rows.len(), 7);
     assert_eq!(rows[0]["error"]["code"], -32002);
-    assert!(rows[2]["result"]["tools"].as_array().unwrap().len() >= 7);
+    assert!(rows[2]["result"]["tools"].as_array().unwrap().len() >= 9);
     assert!(
         rows[3]["result"]["content"][0]["text"]
             .as_str()
