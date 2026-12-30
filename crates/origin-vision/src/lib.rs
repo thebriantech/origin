@@ -1,4 +1,5 @@
 //! Local SigLIP 2 encoder with CPU fallback. The runtime and model are opt-in assets.
+pub mod clap;
 use anyhow::{Context, Result, ensure};
 use image::{DynamicImage, ImageDecoder, ImageReader, imageops::FilterType};
 use ort::{session::Session, value::Tensor};

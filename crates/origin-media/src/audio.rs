@@ -46,6 +46,36 @@ fn decoder(path: &Path) -> Result<Command> {
     Ok(cmd)
 }
 
+/// Bounded mono excerpt for the unfused CLAP model.
+pub fn excerpt(path: &Path, at_ms: u64) -> Result<Vec<f32>> {
+    let mut cmd = super::media_command("ffmpeg");
+    cmd.args([
+        "-nostdin",
+        "-v",
+        "error",
+        "-ss",
+        &format!("{}.{:03}", at_ms / 1000, at_ms % 1000),
+    ]);
+    super::local_input(&mut cmd, &std::path::absolute(path)?);
+    let output = cmd
+        .args([
+            "-map", "0:a:0", "-t", "10", "-ar", "48000", "-ac", "1", "-f", "f32le", "pipe:1",
+        ])
+        .output()?;
+    ensure!(
+        output.status.success() && !output.stdout.is_empty(),
+        "cannot extract audio"
+    );
+    Ok(output
+        .stdout
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
+        .collect())
+}
+
 /// Decode the first audio stream and return the strongest full-length match.
 pub fn locate(reference: &Path, track: &Path) -> Result<Option<Candidate>> {
     let input = decoder(reference)?

@@ -2957,6 +2957,7 @@ dependencies = [
  "anyhow",
  "image 0.25.10",
  "ort",
+ "rustfft",
  "sha2",
  "tokenizers",
 ]
