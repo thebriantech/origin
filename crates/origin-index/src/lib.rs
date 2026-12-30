@@ -6,6 +6,7 @@ pub mod sampling;
 pub mod sounds;
 mod store;
 pub mod visual;
+pub mod words;
 
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};

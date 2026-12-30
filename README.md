@@ -30,6 +30,8 @@ Open `preview.png`. The clock in the frame should read **1.200**. The clip start
 | --- | --- |
 | `index <folder>` | Create or update the persistent SQLite catalog and report file counts and bytes hashed. |
 | `posters <folder>` | Cache video posters. Run `embed` for early photo and first-frame search before `sample` and a second `embed` for scenes. |
+| `index-words <folder>` | OCR photos and sampled frames with Windows OCR or Tesseract. Add `--speech` for whisper.cpp transcripts instead. |
+| `search-words <phrase>` | Find a literal phrase in original-language OCR and transcripts with source timestamps. |
 | `sample <folder>` | Select frames from indexed videos. Use `--interval-ms 1000` for a fixed grid or `--asset-id ID` from `list` to try just one video. |
 | `samples [--asset-id <id>]` | One JSON record per selection with the timestamp, reason, hash and cache size. |
 | `thumbnail <sample_id> --output <new.jpg>` | Export a cached JPEG, even with the source drive disconnected. |

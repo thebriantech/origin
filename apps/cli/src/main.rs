@@ -27,6 +27,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Index local OCR on photos and sampled frames, or speech using whisper-cli.
+    IndexWords {
+        folder: PathBuf,
+        #[arg(long)]
+        speech: bool,
+    },
+    /// Find exact phrases in recognized text or speech.
+    SearchWords { query: String },
     /// Serve read-only media tools over MCP stdio.
     Mcp,
     /// Index CLAP audio windows for one registered folder. Include video tracks only on request.
@@ -169,6 +177,22 @@ fn main() -> Result<()> {
             .context("specify --model-dir or set ORIGIN_MODEL_DIR (see docs/VISION.md)")
     };
     match cli.command {
+        Action::IndexWords { folder, speech } => {
+            let summary = origin_index::words::index(
+                &catalog()?,
+                &folder,
+                speech,
+                &origin_index::Stop::default(),
+                |_, _| {},
+            )?;
+            writeln!(out, "{}", serde_json::to_string(&summary)?)?;
+            ensure!(summary.failed == 0, "recognition failed for some sources");
+        }
+        Action::SearchWords { query } => {
+            for hit in origin_index::words::search(&catalog()?, &query, 50)? {
+                writeln!(out, "{}", serde_json::to_string(&hit)?)?;
+            }
+        }
         Action::Mcp => mcp::serve(
             &catalog()?,
             model_dir().ok().as_deref(),
