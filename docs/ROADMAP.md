@@ -42,15 +42,19 @@ The identifiers below are local backlog references. No GitHub issues are require
 | O-06 | Decide the alpha scope | Record which configuration wins, what failed and whether source verification is ready. Update the architecture decisions | O-05 |
 | O-07 | Test Iced with wgpu and tiny-skia | Build on all three desktop OS families. Test the same virtualized gallery and preview in both modes where available. Document unsupported configurations and manual gaps | Independent of O-01 to O-06 |
 
-**Current implementation** — O-01 and O-02 have a synthetic development fixture and a manually checked timestamp. O-03.1 adds a [persistent metadata catalog](../README.md#index-a-folder). O-03.2 adds [adaptive and fixed sampling](SAMPLING.md), cached previews and per-video recovery. O-03.3–6 adds [opt-in CPU embeddings and exact visual ranking](VISION.md). The CLI retrieves a sampled scene by crop and direct Vietnamese and English text on a controlled fixture. O-04 includes [optional image refinement](VISION.md#refine-an-image-match) with local patch matching, nearby frame decoding and explicit ambiguity. Evaluate harder crops, similar takes and missing-source queries before showing a verification badge. O-09 has a [CPU benchmark for short sound effects](SOUND.md). A [Windows desktop MVP](DESKTOP.md) now supports visual search and experimental sound matching on one mixed track. Large libraries, persistent audio fingerprints and other desktop platforms remain open. No personal footage or model weights are included. Real archive throughput and retrieval accuracy remain unmeasured.
+## Current implementation and remaining checks
 
-## Follow-up backlog
+Development builds stay on dev. The first public release depends on the exit checks above.
 
-- M1 — distinguish moved, changed, missing and offline assets. Add resumable jobs, a bounded preview cache, exact filename search and metadata filters. Test disk-full recovery.
-- M2 — publish schemas for search, status, metadata and preview. Return stable asset IDs, avoid raw filesystem access and cap response sizes.
-- M3 — separate similar and verified hits, show why a frame matched, add cancellation and report per-drive indexing progress. Confirm playback opens within the measured tolerance.
-- M4 — evaluate OCR sampling on short titles and captions, speech language switches, accented and unaccented names, and mixed-language queries.
-- Later — match short clips, map compilations to source intervals, detect reused footage, export edit lists, and support NAS. Defer custom training, cloud sync and editor plugins until the core workflow is validated.
+| Area | Available to test | Remaining validation |
+|---|---|---|
+| Library | [Background queue](DESKTOP.md), incremental scans, pause, resume, cancel, automatic rescan, offline source checks, first-frame previews, metadata filters and removal from the catalog | Disk-full recovery, sustained multi-terabyte use, removable drives and mounted NAS across reconnects |
+| Retrieval | [Photo and video search](VISION.md), local refinement, [sound by example or text](SOUND.md), waveform previews, duplicate sound grouping | Hard negatives, edited crops, long clips, precision and recall on a frozen corpus |
+| Agent | [Read-only MCP tools](MCP.md) for catalog, previews, timelines and ranked search | Additional clients and cross-platform parity |
+| Desktop | [Windows test build](DESKTOP.md), bitmap paste, image viewer, timeline seek and external FFplay previews | [Platform checks](COMPATIBILITY.md), physical audio, GPU and iGPU runtimes, signing and distribution |
+| Language | Optional OCR and speech with timestamps, literal matching and multilingual text vectors | Mixed-language recordings, noisy speech, caption sampling and retrieval quality across languages |
+
+Models and personal media stay outside Git. Later work may include clip alignment, reuse detection, edit lists and direct NAS connectors. Mounted folders already use the local filesystem path.
 
 ## Decision rules
 
