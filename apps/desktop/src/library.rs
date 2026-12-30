@@ -112,7 +112,7 @@ fn clap_dir() -> Result<PathBuf> {
         .join("clap"))
 }
 
-fn waveform(wave: &[u8]) -> Option<Handle> {
+pub(crate) fn waveform(wave: &[u8]) -> Option<Handle> {
     if wave.is_empty() {
         return None;
     }
@@ -607,6 +607,9 @@ fn frame(path: &Path, ms: u64) -> Option<Handle> {
 }
 
 fn photo(path: &Path) -> Option<Handle> {
+    Some(handle(oriented(path)?))
+}
+pub(crate) fn oriented(path: &Path) -> Option<image::DynamicImage> {
     use image::ImageDecoder;
     let mut decoder = image::ImageReader::open(path)
         .ok()?
@@ -617,7 +620,7 @@ fn photo(path: &Path) -> Option<Handle> {
     let orientation = decoder.orientation().ok()?;
     let mut img = image::DynamicImage::from_decoder(decoder).ok()?;
     img.apply_orientation(orientation);
-    Some(handle(img))
+    Some(img)
 }
 
 fn cached(db: &Path, id: i64) -> Option<Handle> {

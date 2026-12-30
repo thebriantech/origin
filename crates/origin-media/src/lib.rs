@@ -211,6 +211,15 @@ fn first_pts_us(log: &str) -> Option<u64> {
 
 /// Return the first decoded frame at or after a playback offset.
 pub fn frame(source: &Source, at_ms: u64) -> Result<Frame> {
+    scaled_frame(source, at_ms, 320)
+}
+
+/// Decode a larger frame on demand without changing the indexed thumbnails.
+pub fn viewer_frame(source: &Source, at_ms: u64) -> Result<Frame> {
+    scaled_frame(source, at_ms, 1280)
+}
+
+fn scaled_frame(source: &Source, at_ms: u64, edge: u32) -> Result<Frame> {
     ensure!(source.kind == Kind::Video, "frame requires a video file");
     let seek = format!("{}.{:03}", at_ms / 1000, at_ms % 1000);
     let mut cmd = media_command("ffmpeg");
@@ -230,7 +239,9 @@ pub fn frame(source: &Source, at_ms: u64) -> Result<Frame> {
             "-map",
             "0:V:0",
             "-vf",
-            "scale=320:320:force_original_aspect_ratio=decrease,settb=AVTB,showinfo",
+            &format!(
+                "scale={edge}:{edge}:force_original_aspect_ratio=decrease,settb=AVTB,showinfo"
+            ),
             "-frames:v",
             "1",
             "-fps_mode",

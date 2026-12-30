@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod imports;
 mod library;
+mod viewer;
 use imports::{Control, Imports};
 
 use iced::{
@@ -97,6 +98,8 @@ fn main() -> iced::Result {
                     .and_then(|p| p.parent().map(|dir| dir.join("Demo")))
                     .filter(|dir| dir.is_dir()),
                 playing: false,
+                preview_id: 0,
+                viewer: None,
                 message: String::new(),
                 imports: Imports::default(),
                 percent: None,
@@ -130,6 +133,13 @@ fn main() -> iced::Result {
             let job = if let Ok(q) = std::env::var("ORIGIN_TEST_SFX") {
                 app.query = q.clone();
                 Job::SoundSearch(library::SoundQuery::Text(q))
+            } else {
+                job
+            };
+            #[cfg(feature = "ui-smoke")]
+            let job = if let Ok(q) = std::env::var("ORIGIN_TEST_WORDS") {
+                app.query = q.clone();
+                Job::Words(q)
             } else {
                 job
             };
@@ -179,6 +189,11 @@ enum Msg {
     Pick,
     Add(PathBuf),
     Show(PathBuf),
+    Inspect(PathBuf, u64),
+    Scrub(u64),
+    Seek,
+    Back,
+    Decoded(u64, Result<viewer::Preview, String>),
     Play(PathBuf, u64),
     Played(Result<(), String>),
     Copy(String),
@@ -196,6 +211,8 @@ struct App {
     page: Page,
     busy: bool,
     playing: bool,
+    preview_id: u64,
+    viewer: Option<viewer::Viewer>,
     demo: Option<PathBuf>,
     message: String,
     imports: Imports,
@@ -358,6 +375,11 @@ impl App {
                 }
                 #[cfg(feature = "ui-smoke")]
                 if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
+                    if std::env::var_os("ORIGIN_TEST_INSPECT").is_some()
+                        && let Some(card) = self.page.cards.first()
+                    {
+                        return self.inspect(card.path.clone(), card.time.unwrap_or_default());
+                    }
                     // A fast job can finish before Iced has rendered its result page.
                     self.snapshot_pending = true;
                 }
@@ -370,6 +392,11 @@ impl App {
                 self.message = progress.label;
                 self.percent = progress.percent;
             }
+            Msg::Back => self.viewer = None,
+            Msg::Inspect(p, t) => return self.inspect(p, t),
+            Msg::Decoded(id, result) => self.decoded(id, result),
+            Msg::Scrub(ms) => self.scrub(ms),
+            Msg::Seek => return self.seek(),
             Msg::Query(s) => self.query = s,
             Msg::Copy(s) => {
                 self.message = "Path copied".into();
@@ -411,7 +438,7 @@ impl App {
                 self.query.clear();
                 return self.start(Job::Forget(root));
             }
-            _ if self.busy => {}
+            _ if self.busy || self.viewer.is_some() => {}
             Msg::Words => return self.start(Job::Words(self.query.clone())),
             Msg::Filter(kind) => {
                 self.query = format!("kind:{kind}");
@@ -526,6 +553,9 @@ impl App {
     }
 
     fn view(&self) -> Element<'_, Msg> {
+        if let Some(v) = &self.viewer {
+            return v.view(self);
+        }
         let mut folders = self.imports.panel();
         for (path, status) in &self.page.roots {
             let name = path
@@ -733,6 +763,7 @@ impl App {
                     (!self.playing && !self.busy)
                         .then(|| Msg::Play(card.path.clone(), card.time.unwrap_or_default()))
                 };
+                let inspect = || Msg::Inspect(card.path.clone(), card.time.unwrap_or_default());
                 let preview: Element<'_, Msg> = if card.kind == "audio" || card.kind == "video" {
                     button(preview)
                         .width(Fill)
@@ -741,7 +772,12 @@ impl App {
                         .style(|_, s| style(false, s))
                         .into()
                 } else {
-                    preview
+                    button(preview)
+                        .width(Fill)
+                        .padding(0)
+                        .on_press_maybe((!self.busy).then(inspect))
+                        .style(|_, s| style(false, s))
+                        .into()
                 };
                 let name = card.path.file_name().unwrap_or_default().to_string_lossy();
                 let path = library::display_path(&card.path);
@@ -765,7 +801,10 @@ impl App {
                 };
                 let mut info = column![
                     preview,
-                    text(short(&name, 26)).size(15),
+                    button(text(short(&name, 26)).size(15))
+                        .padding(0)
+                        .on_press_maybe((!self.busy).then(inspect))
+                        .style(button::text),
                     iced::widget::tooltip(
                         text(short(
                             folder.rsplit(['/', '\\']).next().unwrap_or_default(),
@@ -866,6 +905,8 @@ mod tests {
                 },
                 busy: true,
                 playing: false,
+                preview_id: 0,
+                viewer: None,
                 demo: None,
                 message: String::new(),
                 imports: Imports::default(),
