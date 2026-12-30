@@ -1,7 +1,9 @@
 //! Incremental visual index. The encoder and its model files live outside the catalog.
+mod refine;
 use crate::store::{self, Writer, identity, stamp};
 use anyhow::{Result, ensure};
 use origin_media::sampling::{self, Mode};
+pub use refine::{Review, Status, search_refined};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -196,16 +198,22 @@ pub struct Hit {
     pub sample_id: Option<i64>,
     pub pts_us: Option<u64>,
     pub at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refinement: Option<Review>,
 }
 
 /// Exact cosine ranking. Retain the best frame per asset and at most k results.
 pub fn search(catalog: &Path, model: &str, query: &[f32], limit: usize) -> Result<Vec<Hit>> {
+    let db = store::reader(catalog)?;
+    rank(&db, model, query, limit)
+}
+
+fn rank(db: &Connection, model: &str, query: &[f32], limit: usize) -> Result<Vec<Hit>> {
     check(query)?;
     ensure!(
         (1..=100).contains(&limit),
         "limit must be between 1 and 100"
     );
-    let db = store::reader(catalog)?;
     ensure!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? >= 3,
         "run embed before search"
@@ -249,6 +257,7 @@ pub fn search(catalog: &Path, model: &str, query: &[f32], limit: usize) -> Resul
                 sample_id: row.get(2)?,
                 pts_us,
                 at_ms: pts_us.map(|us| (us + 500) / 1000),
+                refinement: None,
             });
         }
     }

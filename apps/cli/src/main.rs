@@ -34,6 +34,9 @@ enum Action {
         image: Option<PathBuf>,
         #[arg(long, required_unless_present = "image")]
         text: Option<String>,
+        /// Recheck the first six image matches against originals and refine video times.
+        #[arg(long, requires = "image", conflicts_with = "text")]
+        refine: bool,
         /// Number of sources to return, with one best frame per video.
         #[arg(long,default_value_t=5,value_parser=clap::value_parser!(u32).range(1..=100))]
         limit: u32,
@@ -174,16 +177,31 @@ fn main() -> Result<()> {
                 stats.failed_assets
             );
         }
-        Action::Search { image, text, limit } => {
+        Action::Search {
+            image,
+            text,
+            limit,
+            refine,
+        } => {
             let db = catalog()?;
             ensure!(db.is_file(), "run index and embed before search");
             let dir = model_dir()?;
-            let query = match (image, text) {
-                (Some(path), None) => Vision::load(&dir)?.image(&path)?,
+            let query = match (image.as_deref(), text) {
+                (Some(path), None) => Vision::load(&dir)?.image(path)?,
                 (None, Some(prompt)) => Text::load(&dir)?.query(&prompt)?,
                 _ => anyhow::bail!("specify one of --image or --text"),
             };
-            let hits = visual::search(&db, MODEL, &query, limit as usize)?;
+            let hits = if refine {
+                visual::search_refined(
+                    &db,
+                    MODEL,
+                    &query,
+                    limit as usize,
+                    image.as_deref().context("--refine requires --image")?,
+                )?
+            } else {
+                visual::search(&db, MODEL, &query, limit as usize)?
+            };
             if hits.is_empty() {
                 eprintln!("No indexed visuals for this model. Run sample and embed.");
             }
