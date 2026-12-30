@@ -73,3 +73,17 @@ python benchmarks/sound.py smoke/Audio models smoke/clap --example smoke/Audio/i
 ```
 
 Omit `--translate` to use CLAP text directly or `--waveform` to use a CLAP audio query. Keep input WAVs non-silent and at most ten seconds. The evaluation writes `index.json`, `gallery.npz`, `text.json`, `examples.json`, `holdout.json`, `video.json` and `effects.mp4` under the output folder. Keep results, media and models outside version control.
+
+## Overlapping soundtrack experiment
+
+Run `python benchmarks/mixed_audio.py smoke/Audio /path/to/video.mp4 smoke/mixed --start 100` with the same Python environment and packs as above. Use a fresh directory. The script creates three 90-second video excerpts with audio, so keep it outside source control. It writes JSON with per-query scores and timestamps next to each MP4.
+
+The test used one local creator video, 30 injected effects (seed 193) and 30 other same-group variants as negative probes. Each effect's peak was scaled relative to the peak of the underlying interval with a floor of 0.03. Each mix was re-encoded to mono AAC at 128 kb/s. Count the best offset as correct within 50 ms, even if the score is low.
+
+| Effect peak vs background | Spectral peak pairs | Waveform | First difference | Correct above 0.35, first difference | Negative probes above 0.35 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 dB | 11/30 | 19/30 | 24/30 | 20/30 | 8/30 |
+| −6 dB | 9/30 | 18/30 | 17/30 | 11/30 | 6/30 |
+| −12 dB | 6/30 | 11/30 | 16/30 | 7/30 | 7/30 |
+
+The fingerprint baseline counts offset votes from pairs of local spectral peaks in a 256-sample window at 8 kHz. Very short clips may yield no pairs. The waveform baselines use sliding zero-mean normalized correlation at 8 kHz, with or without first differencing. At a 0.35 cutoff, first differencing also returned an incorrect timestamp for 3, 6 and 5 injected samples respectively. Negative probes were never inserted deliberately, though the underlying soundtrack may contain similar sounds. Treat matches as candidates. This single-background experiment does not measure search across an archive or detection of unknown edited effects.
