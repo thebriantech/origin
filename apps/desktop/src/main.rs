@@ -188,6 +188,7 @@ fn clock(ms: u64) -> String {
 impl App {
     fn start(&mut self, job: Job) -> Task<Msg> {
         self.busy = true;
+        self.page.begin(&job, &mut self.query);
         self.message = "Working…".into();
         let (mut tx, rx) = iced_futures::futures::channel::mpsc::channel(8);
         std::thread::spawn(move || {
@@ -229,7 +230,10 @@ impl App {
                         self.message = page.note.clone();
                         self.page = page;
                     }
-                    Err(e) => self.message = e,
+                    Err(e) => {
+                        self.message = "Could not finish this request.".into();
+                        self.page.error = Some(e);
+                    }
                 }
                 #[cfg(feature = "ui-smoke")]
                 if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
@@ -272,10 +276,7 @@ impl App {
             Msg::Cancel => self.busy = false,
             Msg::Sound(q, p) => return self.start(Job::Locate(q, p)),
             Msg::Image(p) => return self.start(Job::Visual(Visual::Image(p))),
-            Msg::Add(p) => {
-                self.query.clear();
-                return self.start(Job::Add(p));
-            }
+            Msg::Add(p) => return self.start(Job::Add(p)),
             _ if self.busy => {}
             Msg::All => {
                 self.query.clear();
@@ -423,7 +424,17 @@ impl App {
         }
         let mut grid = Column::new().spacing(14);
         if self.page.cards.is_empty() {
-            let (lead, tip) = if self.page.roots.is_empty() {
+            let mut actions = Row::new().spacing(12);
+            let (lead, tip) = if let Some(error) = &self.page.error {
+                actions = actions.push(self.action("All media", Msg::All, false));
+                ("Request failed", error.as_str())
+            } else if self.busy {
+                ("Working…", self.message.as_str())
+            } else if self.page.roots.is_empty() {
+                actions = actions.push(self.action("+   Add folder", Msg::Pick, true));
+                if let Some(path) = &self.demo {
+                    actions = actions.push(self.action("Load demo", Msg::Add(path.clone()), false));
+                }
                 (
                     "Start with a media folder",
                     "Choose a small folder of photos, videos or sound effects.\nOrigin keeps the index on this computer.",
@@ -431,12 +442,6 @@ impl App {
             } else {
                 ("No matches", "Try a shorter name or clear your search.")
             };
-            let mut actions = row![self.action("+   Add folder", Msg::Pick, true)].spacing(12);
-            if let Some(path) = &self.demo
-                && self.page.roots.is_empty()
-            {
-                actions = actions.push(self.action("Load demo", Msg::Add(path.clone()), false));
-            }
             grid = grid.push(
                 container(
                     column![
@@ -558,6 +563,49 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn new_search_invalidates_previous_hits_before_failure() {
+        for job in [
+            Job::Locate("q.wav".into(), "silent.mp4".into()),
+            Job::Visual(Visual::Image("q.png".into())),
+            Job::Visual(Visual::Text("cat".into())),
+        ] {
+            let mut app = App {
+                query: "cat".into(),
+                page: Page {
+                    roots: vec![("demo".into(), "online".into())],
+                    cards: vec![library::Card {
+                        path: "old.mp4".into(),
+                        kind: "video".into(),
+                        time: Some(18701),
+                        preview: None,
+                        detail: String::new(),
+                    }],
+                    count: 1,
+                    ..Page::default()
+                },
+                busy: true,
+                playing: false,
+                demo: None,
+                message: String::new(),
+                logo: image::Handle::from_rgba(1, 1, vec![0; 4]),
+            };
+            let _ = app.update(Msg::Cancel);
+            assert_eq!(app.query, "cat");
+            assert_eq!(app.page.cards.len(), 1);
+            app.page.begin(&job, &mut app.query);
+            assert!(app.page.cards.is_empty());
+            assert_eq!(
+                app.query.is_empty(),
+                !matches!(job, Job::Visual(Visual::Text(_)))
+            );
+            let _ = app.update(Msg::Done(Err("silent".into())));
+            assert_eq!(app.page.error.as_deref(), Some("silent"));
+            assert_eq!(app.page.count, 0);
+            assert_eq!(app.page.roots.len(), 1);
+        }
+    }
+
     #[test]
     fn time_and_unicode_labels() {
         assert_eq!(clock(3_723_045), "01:02:03.045");

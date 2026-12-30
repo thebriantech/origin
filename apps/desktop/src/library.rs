@@ -34,6 +34,7 @@ pub struct Card {
 
 #[derive(Clone, Debug, Default)]
 pub struct Page {
+    pub error: Option<String>,
     pub cards: Vec<Card>,
     pub roots: Vec<(PathBuf, String)>,
     pub count: usize,
@@ -41,6 +42,29 @@ pub struct Page {
     pub title: String,
     pub note: String,
     pub filter: Option<String>,
+}
+
+impl Page {
+    pub fn begin(&mut self, job: &Job, query: &mut String) {
+        let title = match job {
+            Job::Locate(..) => "Find sound",
+            Job::Visual(Visual::Image(_)) => "Image search",
+            Job::Visual(Visual::Text(_)) => "Scene search",
+            Job::Add(_) => "Updating library",
+            Job::Browse(..) => "Your library",
+        };
+        if matches!(
+            job,
+            Job::Locate(..) | Job::Visual(Visual::Image(_)) | Job::Add(_)
+        ) {
+            query.clear();
+        }
+        *self = Self {
+            roots: std::mem::take(&mut self.roots),
+            title: title.into(),
+            ..Self::default()
+        };
+    }
 }
 
 fn models() -> Result<PathBuf> {
@@ -100,6 +124,11 @@ pub fn run(job: Job, mut report: impl FnMut(String)) -> Result<Page> {
     match job {
         Job::Locate(reference, track) => {
             report("Listening for the reference in the selected track…".into());
+            ensure!(
+                origin_media::probe(&track)?.audio_codec.is_some(),
+                "{} has no audio track. Choose another video or recording.",
+                track.file_name().unwrap_or_default().to_string_lossy()
+            );
             let hit = origin_media::audio::locate(&reference, &track)?
                 .context("No candidate above 0.35. Try a clearer sound.")?;
             let video = matches!(origin_media::kind(&track), Some(origin_media::Kind::Video));
