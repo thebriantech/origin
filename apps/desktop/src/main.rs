@@ -107,6 +107,7 @@ enum Msg {
     Query(String),
     Search,
     Names,
+    ShowWeak,
     PickImage,
     PickSound,
     Sound(PathBuf, PathBuf),
@@ -278,6 +279,13 @@ impl App {
             Msg::Image(p) => return self.start(Job::Visual(Visual::Image(p))),
             Msg::Add(p) => return self.start(Job::Add(p)),
             _ if self.busy => {}
+            Msg::ShowWeak => {
+                self.page.cards.append(&mut self.page.weak);
+                self.page.count = self.page.cards.len();
+                self.page.note =
+                    "Includes weak matches. Check the source before using a result.".into();
+                self.message = self.page.note.clone();
+            }
             Msg::All => {
                 self.query.clear();
                 return self.start(Job::Browse(String::new(), 0));
@@ -400,6 +408,13 @@ impl App {
         let mut header = row![text(title).size(24), horizontal_space()]
             .align_y(Alignment::Center)
             .spacing(8);
+        if !self.page.weak.is_empty() {
+            header = header.push(self.action(
+                &format!("Show weak ({})", self.page.weak.len()),
+                Msg::ShowWeak,
+                false,
+            ));
+        }
         if self.page.offset > 0 {
             header = header.push(self.action(
                 "Prev",
@@ -430,6 +445,8 @@ impl App {
                 ("Request failed", error.as_str())
             } else if self.busy {
                 ("Working…", self.message.as_str())
+            } else if !self.page.weak.is_empty() {
+                ("No strong matches", self.page.note.as_str())
             } else if self.page.roots.is_empty() {
                 actions = actions.push(self.action("+   Add folder", Msg::Pick, true));
                 if let Some(path) = &self.demo {
@@ -439,6 +456,8 @@ impl App {
                     "Start with a media folder",
                     "Choose a small folder of photos, videos or sound effects.\nOrigin keeps the index on this computer.",
                 )
+            } else if self.page.filter.is_none() && !self.page.note.is_empty() {
+                ("No matches", self.page.note.as_str())
             } else {
                 ("No matches", "Try a shorter name or clear your search.")
             };

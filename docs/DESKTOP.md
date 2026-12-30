@@ -35,4 +35,6 @@ cargo run --locked -p origin-desktop --features ui-smoke
 
 ## Limits
 
+Desktop text search hides SigLIP 2 cosine scores below 0.070. **Show weak** restores those candidates from the top twelve. The cutoff kept eight known English and Vietnamese matches and hid the top result for six of seven absent descriptions in a small demo check. An unrelated space shuttle query still passed. This is a display heuristic, not a calibrated probability. CLI ranking and image queries remain unfiltered.
+
 The gallery loads twelve items per page. Name search currently walks the catalog. Large imports have no pause or folder removal control yet. Retry interrupted work by refreshing the folder. Visual similarity is a ranking score. It cannot prove provenance. Archive-wide audio search, text-to-sound, direct clipboard image input, MCP, GPU inference, and desktop validation on macOS and Linux remain open.

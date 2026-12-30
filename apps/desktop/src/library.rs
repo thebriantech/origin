@@ -36,12 +36,27 @@ pub struct Card {
 pub struct Page {
     pub error: Option<String>,
     pub cards: Vec<Card>,
+    pub weak: Vec<Card>,
     pub roots: Vec<(PathBuf, String)>,
     pub count: usize,
     pub offset: usize,
     pub title: String,
     pub note: String,
     pub filter: Option<String>,
+}
+
+// Empirical display cutoff for the bundled SigLIP 2 text encoder only.
+// Image comparisons have a different distribution. Keep the raw CLI ranking.
+fn weak_match(text_query: bool, score: f32) -> bool {
+    text_query && score < 0.070
+}
+
+#[test]
+fn filter_only_weak_text_results() {
+    assert!(weak_match(true, 0.016));
+    assert!(!weak_match(true, 0.070));
+    assert!(!weak_match(true, 0.112));
+    assert!(!weak_match(false, 0.016));
 }
 
 impl Page {
@@ -158,6 +173,7 @@ pub fn run(job: Job, mut report: impl FnMut(String)) -> Result<Page> {
             ensure!(db.is_file(), "Add a folder before searching.");
             report("Searching the visual index…".into());
             let dir = models()?;
+            let text_query = matches!(input, Visual::Text(_));
             let hits = match input {
                 Visual::Text(q) => {
                     page.title = format!("Scenes for “{q}”");
@@ -191,16 +207,23 @@ pub fn run(job: Job, mut report: impl FnMut(String)) -> Result<Page> {
                     .refinement
                     .map(|r| format!(" · {:?}", r.status))
                     .unwrap_or_default();
-                page.cards.push(Card {
+                let (dest, tag) = if weak_match(text_query, hit.score) {
+                    (&mut page.weak, " · Weak")
+                } else {
+                    (&mut page.cards, "")
+                };
+                dest.push(Card {
                     path: hit.path,
                     preview,
                     kind: kind.into(),
                     time: hit.at_ms,
-                    detail: format!("Similarity {:.3}{review}", hit.score),
+                    detail: format!("Similarity {:.3}{review}{tag}", hit.score),
                 });
             }
             page.count = page.cards.len();
-            page.note = if page.count == 0 {
+            page.note = if page.count == 0 && !page.weak.is_empty() {
+                "All similarity scores were below 0.070. Try another description or review weak results.".into()
+            } else if page.count == 0 {
                 "No indexed visuals. Add photos or refresh a video folder.".into()
             } else {
                 "Ranked candidates   ·   Review the source before using a match.".into()
