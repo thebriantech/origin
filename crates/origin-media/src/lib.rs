@@ -83,6 +83,20 @@ fn millis(seconds: Option<String>) -> Option<i64> {
     value.is_finite().then(|| (value * 1000.0).round() as i64)
 }
 
+// A GUI parent has no console. Prevent a new terminal flashing on each probe or decode.
+fn media_command(tool: &str) -> Command {
+    let command = Command::new(tool);
+    #[cfg(windows)]
+    let command = {
+        use std::os::windows::process::CommandExt;
+        let mut hidden = command;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        hidden.creation_flags(CREATE_NO_WINDOW);
+        hidden
+    };
+    command
+}
+
 // Restrict input to individual media files. A renamed playlist should never
 // cause a scan to fetch a remote stream.
 fn local_input(command: &mut Command, file: &Path) {
@@ -117,7 +131,7 @@ pub fn probe(file: &Path) -> Result<Source> {
     let kind = kind(file).context("unsupported file extension")?;
     ensure!(file.is_file(), "expected a regular file");
     let source_id = path::absolute(file)?;
-    let mut cmd = Command::new("ffprobe");
+    let mut cmd = media_command("ffprobe");
     cmd.args([
         "-v",
         "error",
@@ -198,7 +212,7 @@ fn first_pts_us(log: &str) -> Option<u64> {
 pub fn frame(source: &Source, at_ms: u64) -> Result<Frame> {
     ensure!(source.kind == Kind::Video, "frame requires a video file");
     let seek = format!("{}.{:03}", at_ms / 1000, at_ms % 1000);
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = media_command("ffmpeg");
     cmd.args([
         "-hide_banner",
         "-nostdin",

@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use std::{
     io::{BufRead, BufReader},
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::mpsc::{self, Receiver},
     thread,
     time::Duration,
@@ -83,7 +83,7 @@ fn stream(
     center_us: Option<u64>,
     visit: impl FnMut(&Pixels) -> Result<()>,
 ) -> Result<u64> {
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = super::media_command("ffmpeg");
     cmd.args([
         "-hide_banner",
         "-nostdin",
@@ -180,7 +180,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let file = tmp.path().join("offset.mp4");
         ensure!(
-            Command::new("ffmpeg")
+            std::process::Command::new("ffmpeg")
                 .args([
                     "-loglevel",
                     "error",
