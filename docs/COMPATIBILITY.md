@@ -1,6 +1,6 @@
 # Desktop compatibility plan
 
-**Status — CLI tested on Windows and Linux. Desktop rendering and hardware acceleration remain untested.**
+**Status — CLI tested on Windows and Linux. [Desktop MVP](DESKTOP.md) tested on Windows x64 with tiny-skia and CPU inference.** GPU paths, Linux and macOS GUI sessions and physical sound output remain untested.
 
 ## CLI validation
 
@@ -14,7 +14,7 @@ Results at commit `df0030f` with locked workspace dependencies, including [sampl
 
 To repeat the checks, run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`.
 
-The Ubuntu release build returned a 1200 ms preview for the 1050 ms variable-rate seek. A separate six-file sample included H.264/AAC video with a Vietnamese filename, two identical JPEGs, WebP, MP3 and FLAC. The CLI identified the two copies, ignored a directory symlink and skipped all six unchanged files on the second pass. The drive-disconnect tests simulate a path disappearing or being replaced. Physical hot-plug, large archives, the GUI and GPU inference require separate tests.
+The Ubuntu release build returned a 1200 ms preview for the 1050 ms variable-rate seek. A separate six-file sample included H.264/AAC video with a Vietnamese filename, two identical JPEGs, WebP, MP3 and FLAC. The CLI identified the two copies, ignored a directory symlink and skipped all six unchanged files on the second pass. The drive-disconnect tests simulate a path disappearing or being replaced. Physical hot-plug, large archives and GPU inference require separate tests.
 
 Editors should be able to search, index, preview and reconnect drives without a dedicated GPU, a vendor SDK, Python or a local web server. A functioning OS desktop and display driver are still required. Start with [Iced](https://github.com/iced-rs/iced) because it offers [both renderers](https://docs.rs/iced_renderer/latest/src/iced_renderer/lib.rs.html) in one Rust UI. The prototype must demonstrate acceptable usability on integrated graphics and with software rendering.
 

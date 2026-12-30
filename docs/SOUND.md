@@ -1,6 +1,6 @@
 # Short sound retrieval experiment
 
-O-09 is a standalone CPU benchmark in [Python](../benchmarks/sound.py). The Rust CLI can catalog audio files. Content search is still experimental.
+O-09 is a standalone CPU benchmark in [Python](../benchmarks/sound.py). The Rust CLI can catalog audio files. The experimental Rust command `origin locate-sound reference.wav track.mp4` uses first differences and normalized correlation, scanning the first audio stream in overlapping blocks. It returns at most one candidate with a score of at least 0.35. The CLI does not yet run CLAP.
 
 ## Results
 

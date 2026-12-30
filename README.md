@@ -4,9 +4,13 @@
 <h1 align="center">Origin</h1>
 <p align="center">Find the original image, video frame or sound effect in your local media library.</p>
 
-**Status — Rust CLI prototype.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Try experimental sound matching on a single track. The desktop app and MCP are planned.
+**Status — [Windows desktop MVP](docs/DESKTOP.md) and Rust CLI.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Try experimental sound matching on a single track. MCP is planned.
 
-## Run the prototype
+## Try the desktop
+
+Use the [Windows test guide](docs/DESKTOP.md) to build and launch the native Iced app. Add local folders, search by description, image or file name, locate a reference sound in one track and preview timed hits.
+
+## Run the CLI
 
 Install stable Rust with Cargo, a C compiler for bundled SQLite, and put `ffmpeg` and `ffprobe` on your PATH. The fixture generator needs FFmpeg with `-display_rotation` and the standard test sources. The CLI has passed tests on [Windows x64 and Ubuntu x86-64](docs/COMPATIBILITY.md#cli-validation).
 

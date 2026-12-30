@@ -1,0 +1,38 @@
+# Windows desktop test build
+
+The native Rust desktop uses Iced with tiny-skia and CPU inference. The MVP is a local test build for Windows x64. It does not require a GPU, a browser, Python or an account at runtime.
+
+## Try a local folder
+
+1. Launch `Origin.exe` in the test folder. Use **Add folder** to index a small folder of images, videos or sound effects. The optional **Load demo** button indexes the adjacent Demo folder on request.
+2. Wait for the import summary. Origin reads and hashes new files, samples video scenes and embeds photos and frames on a background thread. Folder buttons rescan each root. Use separate, non-overlapping folders.
+3. Enter an English or Vietnamese description and choose **AI search** or press Enter. Choose **File name** for a literal substring in the relative path, including sound files. **Use image** accepts a saved screenshot or crop and checks the top visual candidates against the originals. See [visual matching](VISION.md).
+4. **Find sound** asks for a WAV, FLAC or MP3 reference (20 ms to 10 s), then one recording or video. It scans the first audio track and displays at most one candidate above a correlation threshold of 0.35. It works without indexing that file. Speech and background sounds can cause misses and false matches. See [the experiment](SOUND.md#overlapping-soundtrack-experiment).
+5. Click the video thumbnail or **Listen** to play up to ten seconds in FFplay, beginning 400 ms before the result if possible. Press Q in the player to stop. **Copy** copies the full source path. **Show** selects the file in Explorer. **All media** returns to browsing.
+
+The catalog lives in `%LOCALAPPDATA%\Origin\desktop.sqlite3`, separate from the default CLI catalog. Override it with an absolute path in `ORIGIN_DESKTOP_DB`. The database contains private paths, vectors and previews. Keep it outside indexed folders. Older media remain indexed until a rescan. Copying or moving the app does not relocate this catalog.
+
+## Build for local testing
+
+Use a Windows Rust toolchain, a C compiler, and FFmpeg with ffprobe and ffplay in PATH. Follow [vision setup](VISION.md) for the pinned SigLIP 2 files and ONNX Runtime 1.23.2 CPU package. From the repository root in PowerShell 7, run the following.
+
+```powershell
+$runtime = python -c "from pathlib import Path; import onnxruntime as ort; print(Path(ort.__file__).parent / 'capi')"
+./scripts/windows-mvp.ps1 -Destination ./smoke/Origin -Runtime $runtime -Model ./models/siglip2
+./smoke/Origin/Origin.exe
+```
+
+The script needs a fresh destination. It copies binaries and model data locally. It does not include user data, sample media or a database. Keep the folder together. This is an unsigned developer build. Distribution, third-party license review, installer and update handling remain release work.
+
+For development, `cargo run --locked -p origin-desktop` also works with the CLI model and runtime environment variables. To exercise the renderer with a separate test catalog, enable the optional feature below. Use a new snapshot file on each run. The test build closes after saving the first completed job. It also accepts `ORIGIN_TEST_TEXT`, `ORIGIN_TEST_IMAGE` or a pair of `ORIGIN_TEST_SOUND` and `ORIGIN_TEST_TRACK` in place of the folder.
+
+```powershell
+$env:ORIGIN_DESKTOP_DB = "$PWD/smoke/desktop-test.db"
+$env:ORIGIN_TEST_FOLDER = "$PWD/smoke/gallery"
+$env:ORIGIN_SNAPSHOT = "$PWD/smoke/gallery.png"
+cargo run --locked -p origin-desktop --features ui-smoke
+```
+
+## Limits
+
+The gallery loads twelve items per page. Name search currently walks the catalog. Large imports have no pause or folder removal control yet. Retry interrupted work by refreshing the folder. Visual similarity is a ranking score. It cannot prove provenance. Archive-wide audio search, text-to-sound, direct clipboard image input, MCP, GPU inference, and desktop validation on macOS and Linux remain open.
