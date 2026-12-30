@@ -18,6 +18,12 @@ Place the [CLAP pack](SOUND.md) in `clap` beside the executable or set `ORIGIN_C
 
 Pick Video, Image or Audio, then combine filters in **File name**. For example, `kind:video ext:mp4 min:5 max:90 height:1080 intro` finds MP4 paths containing “intro” lasting 5 to 90 seconds with a minimum stored height of 1080 pixels. Use **Remove from library** after the queue is empty to forget a source and its cached data without touching originals.
 
+### Import options
+
+Preferences persist per local catalog and take effect when the next job starts. **Skip scene scan** indexes video posters without a full decode. **Video sound** also indexes ten-second soundtrack windows with the CLAP pack. **Rescan every 5 min** rechecks online sources while idle. It is opt-in and uses polling. Folder identity checks protect missing or replaced drives. Only OS-mounted folders are supported.
+
+**Read text (OCR)** indexes photos and sampled video frames. Windows uses the installed profile OCR languages. Other platforms need Tesseract in PATH with `ORIGIN_OCR_LANG` such as `eng+vie`. **Transcribe speech** uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a multilingual model. Put the executable, libraries and `ggml-tiny.bin` under `whisper` next to the app or set absolute paths in `ORIGIN_WHISPER` and `ORIGIN_WHISPER_MODEL`. Temporary mono audio and transcripts are removed after each file. These workers stop between files or OCR frames. Their results are stored in the private local catalog. Select **Words** to search the original language, ignoring case. No translation is performed.
+
 ### Managing imports
 
 Each catalog has a private SQLite queue beside it with the suffix `.jobs`. Only one window owns that queue. Imports run one folder at a time. **Pause** retains the job across restarts. **Resume** rechecks the source, skips unchanged media and continues from completed files and committed vectors. It can repeat part of the current clip. **Cancel** removes the job and keeps completed data. Closing the app leaves active work queued for the next launch. Reconnect an unavailable drive and choose **Retry**. **1 hash worker** reduces concurrent metadata work for the next import from two workers to one.

@@ -15,6 +15,17 @@ pub struct Entry {
     pub detail: String,
 }
 
+#[derive(Debug, Default, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub light: bool,
+    pub quick: bool,
+    pub ocr: bool,
+    pub speech: bool,
+    pub tracks: bool,
+    pub monitor: bool,
+}
+
 pub struct Queue {
     db: Connection,
     _lease: File,
@@ -44,9 +55,28 @@ impl Queue {
             id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT UNIQUE NOT NULL,
             state TEXT NOT NULL CHECK(state IN ('queued','running','paused','failed')),
             detail TEXT NOT NULL DEFAULT '');
+            CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, settings TEXT NOT NULL);
             UPDATE jobs SET state='queued' WHERE state='running';",
         )?;
         Ok(Self { db, _lease: lease })
+    }
+
+    pub fn settings(&self) -> Result<Settings> {
+        let json: Option<String> = self
+            .db
+            .query_row("SELECT settings FROM preferences WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(serde_json::from_str(json.as_deref().unwrap_or("{}"))?)
+    }
+
+    pub fn save(&self, settings: Settings) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO preferences VALUES(1,?1)",
+            [serde_json::to_string(&settings)?],
+        )?;
+        Ok(())
     }
 
     pub fn push(&self, root: &Path) -> Result<()> {
@@ -143,8 +173,13 @@ fn restart_preserves_intent_and_isolates_catalogs() -> Result<()> {
     q.pause(first.id)?;
     q.finish(first.id, None)?;
     let second = q.claim()?.unwrap();
+    q.save(Settings {
+        light: true,
+        ..Settings::default()
+    })?;
     drop(q);
     let q = open()?;
+    assert!(q.settings()?.light);
     assert_eq!(q.claim()?.unwrap(), second);
     q.finish(second.id, Some("offline"))?;
     assert!(q.claim()?.is_none());

@@ -138,7 +138,16 @@ fn main() -> iced::Result {
             } else {
                 Task::batch([app.start(job), app.imports.update(Control::Start)])
             };
-            (app, task)
+            let (mut tx, rx) = iced_futures::futures::channel::mpsc::channel(1);
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(300));
+                    if tx.try_send(Msg::Rescan).is_err() {
+                        break;
+                    }
+                }
+            });
+            (app, Task::batch([task, Task::run(rx, |m| m)]))
         })
 }
 
@@ -147,7 +156,9 @@ enum Msg {
     Control(Control),
     ImportProgress(library::Progress),
     Imported(Result<Page, String>),
-    Light(bool),
+    Options,
+    Words,
+    Rescan,
     Query(String),
     Search,
     Names,
@@ -252,10 +263,16 @@ impl App {
         std::thread::spawn(move || {
             use iced_futures::futures::SinkExt;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                library::run(job, &origin_index::Stop::default(), 2, |s| {
-                    // Preserve stage transitions even on a fast, entirely cached rescan.
-                    let _ = iced_futures::futures::executor::block_on(tx.send(Msg::Progress(s)));
-                })
+                library::run(
+                    job,
+                    &origin_index::Stop::default(),
+                    Default::default(),
+                    |s| {
+                        // Preserve stage transitions even on a fast, entirely cached rescan.
+                        let _ =
+                            iced_futures::futures::executor::block_on(tx.send(Msg::Progress(s)));
+                    },
+                )
             }))
             .map_err(|_| "Media job stopped. Try a smaller folder.".to_string())
             .and_then(|r| r.map_err(|e| format!("{e:#}")));
@@ -289,7 +306,20 @@ impl App {
                 }
                 return iced::exit();
             }
-            Msg::Light(light) => self.imports.light = light,
+            Msg::Options => self.imports.expanded = !self.imports.expanded,
+            Msg::Rescan => {
+                if self.imports.settings.monitor && !self.busy && self.imports.entries.is_empty() {
+                    return Task::batch(
+                        self.page
+                            .roots
+                            .clone()
+                            .into_iter()
+                            .filter(|(_, label)| label.ends_with("online"))
+                            .map(|(root, _)| self.imports.update(Control::Add(root)))
+                            .collect::<Vec<_>>(),
+                    );
+                }
+            }
             Msg::Control(cmd) => return self.imports.update(cmd),
             Msg::ImportProgress(p) => self.imports.progress = Some(p),
             Msg::Imported(result) => {
@@ -382,6 +412,7 @@ impl App {
                 return self.start(Job::Forget(root));
             }
             _ if self.busy => {}
+            Msg::Words => return self.start(Job::Words(self.query.clone())),
             Msg::Filter(kind) => {
                 self.query = format!("kind:{kind}");
                 return self.start(Job::Browse(self.query.clone(), 0));
@@ -547,14 +578,24 @@ impl App {
                         .style(button::secondary)
                 ]
                 .spacing(5),
-                self.action("Sound AI", Msg::SearchAudio, false),
+                row![
+                    self.action("Sound AI", Msg::SearchAudio, false),
+                    self.action("Words", Msg::Words, false)
+                ]
+                .spacing(5),
                 self.action("Find sound", Msg::PickSound, false),
                 text("SOURCE FOLDERS").size(12).color(DIM),
                 scrollable(folders).height(Fill),
-                iced::widget::checkbox("1 hash worker", self.imports.light)
-                    .size(16)
-                    .text_size(13)
-                    .on_toggle(Msg::Light)
+                button(
+                    text(if self.imports.expanded {
+                        "Hide options"
+                    } else {
+                        "Import options"
+                    })
+                    .size(14)
+                )
+                .on_press(Msg::Options)
+                .style(button::text)
             ]
             .spacing(15),
         )

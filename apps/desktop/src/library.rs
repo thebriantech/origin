@@ -26,6 +26,7 @@ pub const PAGE: usize = 12;
 pub enum Job {
     Locate(PathBuf, PathBuf),
     SoundSearch(SoundQuery),
+    Words(String),
     Visual(Visual),
     Add(PathBuf),
     Forget(PathBuf),
@@ -71,6 +72,7 @@ fn filter_only_weak_text_results() {
 impl Page {
     pub fn begin(&mut self, job: &Job, query: &mut String) {
         let title = match job {
+            Job::Words(_) => "Recognized words",
             Job::SoundSearch(_) => "Sound search",
             Job::Locate(..) => "Find sound",
             #[cfg(windows)]
@@ -218,12 +220,36 @@ pub fn handle(image: image::DynamicImage) -> Handle {
 pub fn run(
     job: Job,
     stop: &origin_index::Stop,
-    workers: usize,
+    settings: origin_index::queue::Settings,
     mut report: impl FnMut(Progress),
 ) -> Result<Page> {
     let db = database()?;
     let mut page = Page::default();
     match job {
+        Job::Words(q) => {
+            page.title = format!("Words matching “{q}”");
+            for h in origin_index::words::search(&db, &q, PAGE)? {
+                let preview = match h.kind.as_str() {
+                    "image" => photo(&h.path),
+                    "video" => frame(&h.path, h.at_ms),
+                    _ => None,
+                };
+                page.cards.push(Card {
+                    path: h.path,
+                    time: (h.kind != "image").then_some(h.at_ms),
+                    kind: h.kind,
+                    preview,
+                    detail: format!(
+                        "{} · {}",
+                        h.source,
+                        h.text.chars().take(100).collect::<String>()
+                    ),
+                });
+            }
+            page.count = page.cards.len();
+            page.note =
+                "Literal matches in local OCR and speech. Check the original wording.".into();
+        }
         Job::SoundSearch(input) => {
             let dir = clap_dir()?;
             ensure!(
@@ -378,6 +404,7 @@ pub fn run(
         Job::Add(root) => {
             std::fs::create_dir_all(db.parent().unwrap())?;
             report("Reading file metadata…".into());
+            let workers = if settings.light { 1 } else { 2 };
             let indexed = origin_index::index_until(&root, &db, workers, false, stop, |stats| {
                 if stats.discovery_complete {
                     report(stage(
@@ -408,7 +435,7 @@ pub fn run(
                     &db,
                     &root,
                     origin_vision::clap::MODEL,
-                    false,
+                    settings.tracks,
                     stop,
                     |pcm| {
                         if model.is_none() {
@@ -420,36 +447,51 @@ pub fn run(
                 )?;
                 audio_errors = counts.failed;
             }
-            report("Sampling video frames…".into());
-            stop.check()?;
-            let sampled = sampling::run_until(
-                &root,
-                &db,
-                sampling::Options {
-                    mode: Mode::Adaptive,
-                    budget: 256 * 1024 * 1024,
-                    refresh: false,
-                    asset_id: None,
-                },
-                stop,
-                |_, _| {},
-                |done, total| report(stage("4 / 5   Sampling · videos", done, total)),
-            )?;
-            page.note = format!(
-                "{} indexed   ·   {} unchanged   ·   {} errors",
-                indexed.indexed,
-                indexed.skipped,
-                indexed.failed + sampled.failed + preview_errors + audio_errors
-            );
-            stop.check()?;
-            match embed("5 / 5   Scene vectors", &db, &root, stop, &mut report) {
-                Ok(stats) => page.note.push_str(&format!(
-                    "   ·   {} vectors   ·   {} visual errors",
-                    stats.encoded + overview.encoded,
-                    stats.failed_assets
-                )),
-                Err(e) => return Err(e.context("Name search ready. Visual indexing failed")),
+            let mut scene_errors = 0;
+            let mut vectors = overview.encoded;
+            if !settings.quick {
+                report("Sampling video frames…".into());
+                stop.check()?;
+                let sampled = sampling::run_until(
+                    &root,
+                    &db,
+                    sampling::Options {
+                        mode: Mode::Adaptive,
+                        budget: 256 * 1024 * 1024,
+                        refresh: false,
+                        asset_id: None,
+                    },
+                    stop,
+                    |_, _| {},
+                    |done, total| report(stage("4 / 5   Sampling · videos", done, total)),
+                )?;
+                scene_errors = sampled.failed;
+                stop.check()?;
+                match embed("5 / 5   Scene vectors", &db, &root, stop, &mut report) {
+                    Ok(stats) => {
+                        vectors += stats.encoded;
+                        scene_errors += stats.failed_assets;
+                    }
+                    Err(e) => return Err(e.context("Name search ready. Visual indexing failed")),
+                }
             }
+            let mut errors = indexed.failed + preview_errors + audio_errors + scene_errors;
+            for (enabled, speech, label) in [
+                (settings.ocr, false, "OCR"),
+                (settings.speech, true, "Speech"),
+            ] {
+                if enabled {
+                    stop.check()?;
+                    errors += origin_index::words::index(&db, &root, speech, stop, |n, t| {
+                        report(stage(label, n, t))
+                    })?
+                    .failed;
+                }
+            }
+            page.note = format!(
+                "{} indexed   ·   {} unchanged   ·   {errors} errors   ·   {vectors} visual encodings",
+                indexed.indexed, indexed.skipped
+            );
             browse(&db, &mut page, String::new(), 0)?;
         }
         Job::Browse(q, offset) => {

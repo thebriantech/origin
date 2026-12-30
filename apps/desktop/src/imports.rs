@@ -7,6 +7,7 @@ use origin_index::{
 #[derive(Clone, Debug)]
 pub enum Control {
     Start,
+    Configure(origin_index::queue::Settings),
     Add(PathBuf),
     Pause(i64),
     Resume(i64),
@@ -21,7 +22,8 @@ pub struct Imports {
     active: Option<(i64, Stop)>,
     pub progress: Option<library::Progress>,
     pub note: String,
-    pub light: bool,
+    pub settings: origin_index::queue::Settings,
+    pub expanded: bool,
 }
 
 impl Imports {
@@ -37,11 +39,17 @@ impl Imports {
 
     fn apply(&mut self, cmd: Control) -> anyhow::Result<Task<Msg>> {
         if self.queue.is_none() {
-            self.queue = Some(Queue::open(&library::database()?)?);
+            let q = Queue::open(&library::database()?)?;
+            self.settings = q.settings()?;
+            self.queue = Some(q);
         }
         let q = self.queue.as_ref().unwrap();
         match cmd {
             Control::Start => {}
+            Control::Configure(s) => {
+                q.save(s)?;
+                self.settings = s;
+            }
             Control::Add(root) => {
                 #[cfg(windows)]
                 let root = PathBuf::from(library::display_path(&root));
@@ -86,13 +94,13 @@ impl Imports {
         let stop = Stop::default();
         self.active = Some((entry.id, stop.clone()));
         self.progress = Some("Starting import…".into());
-        let workers = if self.light { 1 } else { 2 };
+        let settings = self.settings;
         let (mut tx, rx) = iced_futures::futures::channel::mpsc::channel(8);
         std::thread::spawn(move || {
             use iced_futures::futures::{SinkExt, executor::block_on};
             let mut prev = None;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                library::run(Job::Add(entry.root), &stop, workers, |p| {
+                library::run(Job::Add(entry.root), &stop, settings, |p| {
                     let now = std::time::Instant::now();
                     if p.percent.is_none()
                         || matches!(p.percent, Some(0 | 100))
@@ -112,6 +120,34 @@ impl Imports {
 
     pub fn panel(&self) -> Column<'_, Msg> {
         let mut list = Column::new().spacing(8);
+        if self.expanded {
+            let settings = self.settings;
+            macro_rules! setting {
+                ($name:literal,$field:ident) => {
+                    iced::widget::checkbox($name, settings.$field)
+                        .size(15)
+                        .text_size(13)
+                        .on_toggle(move |value| {
+                            Msg::Control(Control::Configure(origin_index::queue::Settings {
+                                $field: value,
+                                ..settings
+                            }))
+                        })
+                };
+            }
+            list = list.push(
+                iced::widget::column![
+                    text("Next import").size(13).color(ACCENT),
+                    setting!("1 hash worker", light),
+                    setting!("Skip scene scan", quick),
+                    setting!("Video sound", tracks),
+                    setting!("Read text (OCR)", ocr),
+                    setting!("Transcribe speech", speech),
+                    setting!("Rescan every 5 min", monitor)
+                ]
+                .spacing(8),
+            );
+        }
         for item in &self.entries {
             let id = item.id;
             let (caption, control) = match item.state.as_str() {
