@@ -280,10 +280,10 @@ pub fn run(
                 "Add the CLAP model folder and refresh your sources."
             );
             report("Searching indexed sounds…".into());
-            let v = match input {
+            let v = match &input {
                 SoundQuery::Text(q) => {
                     page.title = format!("Sounds for “{q}”");
-                    origin_vision::clap::text(&dir, &q)?
+                    origin_vision::clap::text(&dir, q)?
                 }
                 SoundQuery::File(path) => {
                     page.title = format!(
@@ -291,10 +291,15 @@ pub fn run(
                         path.file_name().unwrap_or_default().to_string_lossy()
                     );
                     origin_vision::clap::Audio::load(&dir)?
-                        .encode(&origin_media::audio::excerpt(&path, 0)?)?
+                        .encode(&origin_media::audio::excerpt(path, 0)?)?
                 }
             };
-            for hit in origin_index::sounds::search(&db, origin_vision::clap::MODEL, &v, PAGE)? {
+            let mut hits = origin_index::sounds::search(&db, origin_vision::clap::MODEL, &v, PAGE)?;
+            if let SoundQuery::File(path) = input {
+                report("Checking waveform offsets…".into());
+                origin_index::sounds::refine(&db, origin_vision::clap::MODEL, &path, &mut hits)?;
+            }
+            for hit in hits {
                 let video = matches!(
                     origin_media::kind(&hit.path),
                     Some(origin_media::Kind::Video)
@@ -303,7 +308,14 @@ pub fn run(
                     path: hit.path,
                     kind: if video { "video" } else { "audio" }.into(),
                     time: Some(hit.at_ms),
-                    detail: if hit.locations > 1 {
+                    detail: if let Some(s) = hit.correlation {
+                        let copies = if hit.locations > 1 {
+                            format!(" · {} locations", hit.locations)
+                        } else {
+                            String::new()
+                        };
+                        format!("Correlation {s:.3}{copies}")
+                    } else if hit.locations > 1 {
                         format!("Score {:.3} · {} locations", hit.score, hit.locations)
                     } else {
                         format!("Sound similarity {:.3}", hit.score)
@@ -312,7 +324,7 @@ pub fn run(
                 });
             }
             page.count = page.cards.len();
-            page.note=if page.count==0{"No sound windows indexed. Refresh a sound folder."}else{"Click the waveform to preview. Times mark the start of a window of up to ten seconds."}.into();
+            page.note=if page.count==0{"No sound windows indexed. Refresh a sound folder."}else{"Correlation marks estimated offsets. Other times are window starts. Click to listen."}.into();
         }
         Job::Locate(reference, track) => {
             report("Listening for the reference in the selected track…".into());

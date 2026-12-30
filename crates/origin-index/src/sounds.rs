@@ -110,6 +110,8 @@ pub struct Hit {
     pub at_ms: u64,
     pub score: f32,
     pub locations: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub correlation: Option<f64>,
     #[serde(skip)]
     pub wave: Vec<u8>,
 }
@@ -165,12 +167,65 @@ pub fn search(db: &Path, model: &str, q: &[f32], limit: usize) -> Result<Vec<Hit
                     score,
                     wave: row.get(5)?,
                     locations: row.get(6)?,
+                    correlation: None,
                 },
             );
             top.truncate(limit);
         }
     }
     Ok(top)
+}
+
+/// Refine offsets for short, available candidates. Preserve semantic rank and
+/// keep the original window when the correlation evidence is weak.
+pub fn refine(db: &Path, model: &str, reference: &Path, hits: &mut [Hit]) -> Result<()> {
+    let Ok(source) = origin_media::probe(reference) else {
+        return Ok(());
+    };
+    if !matches!(source.duration_ms, Some(20..=10000)) {
+        return Ok(());
+    }
+    let db = reader(db)?;
+    let mut eligible=db.prepare("SELECT r.path,r.identity,a.bytes,a.modified_ns FROM assets a JOIN roots r ON r.id=a.root_id
+        WHERE a.id=?1 AND a.state='ready' AND json_extract(a.metadata,'$.duration_ms') BETWEEN 1000 AND 120000")?;
+    let mut remaining = 4;
+    for hit in hits {
+        if remaining == 0 {
+            break;
+        }
+        let Ok((root, key, len, mtime)) = eligible.query_row([hit.asset_id], |r| {
+            Ok((
+                PathBuf::from(r.get::<_, String>(0)?),
+                r.get::<_, String>(1)?,
+                r.get::<_, u64>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        }) else {
+            continue;
+        };
+        let expected = (len, mtime);
+        if !hit.path.starts_with(&root)
+            || identity(&root).as_ref().ok() != Some(&key)
+            || stamp(&hit.path).as_ref().ok() != Some(&expected)
+        {
+            continue;
+        }
+        remaining -= 1;
+        if let Ok(Some(found)) = origin_media::audio::locate(reference, &hit.path)
+            && found.score >= 0.55
+            && stamp(&hit.path).as_ref().ok() == Some(&expected)
+            && let Ok(wave) = db.query_row(
+                "SELECT wave FROM sound_windows WHERE asset=?1 AND model=?2 AND at_ms=?3",
+                params![hit.asset_id, model, found.at_ms / 10000 * 10000],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+        {
+            hit.at_ms = found.at_ms;
+            hit.correlation = Some(found.score);
+            hit.wave = wave;
+        }
+    }
+    Ok(())
 }
 
 pub fn wave(db: &Path, asset: i64, model: &str) -> Result<Option<Vec<u8>>> {
@@ -229,10 +284,22 @@ fn checkpoint_sound_windows() -> Result<()> {
     };
     assert_eq!(run()?.encoded, 2);
     assert_eq!(run()?.skipped, 4);
-    let hits = search(&db, "test", &[0., 1.], 5)?;
+    let mut hits = search(&db, "test", &[0., 1.], 5)?;
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].at_ms, 10000);
     assert_eq!(hits[0].locations, 2);
     assert_eq!(hits[0].wave.len(), 96);
+    let reference = tmp.path().join("short.wav");
+    assert!(
+        std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&wav)
+            .args(["-t", "1"])
+            .arg(&reference)
+            .status()?
+            .success()
+    );
+    refine(&db, "test", &reference, &mut hits)?;
+    assert!(hits[0].correlation.is_some_and(|s| s > 0.95));
     Ok(())
 }

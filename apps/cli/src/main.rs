@@ -232,18 +232,23 @@ fn main() -> Result<()> {
         }
         Action::SearchSounds { text, audio, limit } => {
             let dir = model_dir()?;
-            let vector = match (text, audio) {
+            let vector = match (text, audio.as_deref()) {
                 (Some(q), None) => origin_vision::clap::text(&dir, &q)?,
                 (None, Some(path)) => origin_vision::clap::Audio::load(&dir)?
-                    .encode(&origin_media::audio::excerpt(&path, 0)?)?,
+                    .encode(&origin_media::audio::excerpt(path, 0)?)?,
                 _ => anyhow::bail!("choose one sound query"),
             };
-            for hit in origin_index::sounds::search(
-                &catalog()?,
+            let db = catalog()?;
+            let mut hits = origin_index::sounds::search(
+                &db,
                 origin_vision::clap::MODEL,
                 &vector,
                 limit as usize,
-            )? {
+            )?;
+            if let Some(path) = audio {
+                origin_index::sounds::refine(&db, origin_vision::clap::MODEL, &path, &mut hits)?;
+            }
+            for hit in hits {
                 writeln!(out, "{}", serde_json::to_string(&hit)?)?;
             }
         }
