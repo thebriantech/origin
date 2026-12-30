@@ -72,7 +72,18 @@ pub fn generate(
         let result = (|| -> Result<Vec<u8>> {
             let expected = (len, modified);
             ensure!(stamp(&path)? == expected, "file changed");
-            let png = origin_media::frame(&origin_media::probe(&path)?, 0)?.png;
+            let copy = db
+                .prepare_cached(
+                    "SELECT p.png FROM assets a
+                CROSS JOIN posters p ON p.asset_id=a.id AND p.digest=?1
+                WHERE a.state='ready' AND a.sha256=?1 LIMIT 1",
+                )?
+                .query_row([&digest], |r| r.get(0))
+                .optional()?;
+            let png = match copy {
+                Some(bytes) => bytes,
+                None => origin_media::frame(&origin_media::probe(&path)?, 0)?.png,
+            };
             ensure!(stamp(&path)? == expected, "file changed");
             Ok(png)
         })();

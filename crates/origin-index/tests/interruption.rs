@@ -71,11 +71,11 @@ fn pause_resume_and_read_while_indexing() -> anyhow::Result<()> {
         "t",
         Some(&a),
         &Stop::default(),
-        |_| Ok(vec![1.]),
+        |_| panic!("the first copy was encoded before pausing"),
         |_, e| panic!("{e}"),
         |_, _| {},
     )?;
-    assert_eq!((s.encoded, s.skipped), (1, 1));
+    assert_eq!((s.encoded, s.reused, s.skipped), (0, 1, 1));
     assert_eq!(visual::search(&db, "t", &[1.], 10)?.len(), 2);
     let canonical = a.canonicalize()?;
     let offline = tmp.path().join("offline");

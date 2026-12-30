@@ -165,6 +165,66 @@ fn rank_once_per_source_resume_and_invalidate() -> anyhow::Result<()> {
 }
 
 #[test]
+fn identical_sources_keep_independent_results_but_share_inference() -> anyhow::Result<()> {
+    let tmp = tempdir()?;
+    let root = tmp.path().join("media");
+    fs::create_dir(&root)?;
+    let db = tmp.path().join("library.db");
+    for (ext, opts) in [("png", ["-frames:v", "1"]), ("mp4", ["-t", "2"])] {
+        let out = root.join(format!("a.{ext}"));
+        assert!(
+            Command::new("ffmpeg")
+                .args([
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=160x96:rate=10"
+                ])
+                .args(opts)
+                .arg(&out)
+                .status()?
+                .success()
+        );
+        fs::copy(&out, root.join(format!("b.{ext}")))?;
+    }
+    index(&root, &db, 1, false, |_| {})?;
+    assert_eq!(
+        origin_index::posters::generate(&root, &db, &Default::default(), |_, _| {})?,
+        0
+    );
+    let run = |model| {
+        let mut calls = 0;
+        let stats = embed(
+            &db,
+            model,
+            |_| {
+                calls += 1;
+                Ok(vec![1., 0.])
+            },
+            |_, e| panic!("{e}"),
+        )?;
+        assert_eq!(calls, stats.encoded);
+        anyhow::Ok((stats.encoded, stats.reused, stats.skipped))
+    };
+    assert_eq!(run("test")?, (2, 2, 0));
+    assert_eq!(search(&db, "test", &[1., 0.], 10)?.len(), 4);
+    let samples = sampling::run(&root, &db, Mode::Fixed(500), 0, true, |_, e| panic!("{e}"))?;
+    assert_eq!(samples.selected, 8);
+    assert_eq!(run("test")?, (4, 4, 2));
+    let hits = search(&db, "test", &[1., 0.], 10)?;
+    assert_eq!(hits.len(), 4);
+    assert_eq!(hits.iter().filter(|h| h.sample_id.is_some()).count(), 2);
+    assert_eq!(run("test")?, (0, 0, 10));
+    assert_eq!(run("another-model")?, (5, 5, 0));
+    fs::remove_file(root.join("a.mp4"))?;
+    index(&root, &db, 1, false, |_| {})?;
+    assert_eq!(search(&db, "test", &[1., 0.], 10)?.len(), 3);
+    Ok(())
+}
+
+#[test]
 fn upgrade_v2_without_reindexing() -> anyhow::Result<()> {
     let tmp = tempdir()?;
     let db = tmp.path().join("v2.db");

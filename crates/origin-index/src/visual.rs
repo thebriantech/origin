@@ -17,6 +17,7 @@ pub enum Input<'a> {
 #[derive(Default, Serialize)]
 pub struct Summary {
     pub encoded: usize,
+    pub reused: usize,
     pub skipped: usize,
     pub unsampled_videos: usize,
     pub failed_assets: usize,
@@ -69,45 +70,85 @@ impl Asset {
         // Keep the poster searchable until the first scene vector has committed.
         let mut insert = db.prepare_cached("INSERT INTO visual_vectors(asset_id,sample_id,digest,model,vector) VALUES(?1,?2,?3,?4,?5)")?;
         let mut retire_cover = self.video && self.policy.is_some();
-        let mut save = |sample: Option<i64>, v: Vec<f32>| -> Result<()> {
-            check(&v)?;
-            let blob: Vec<u8> = v.into_iter().flat_map(f32::to_le_bytes).collect();
-            insert.execute(params![self.id, sample, self.digest, model, blob])?;
+        // Restrict reuse to ready sources with identical bytes and the same encoder.
+        // Keep separate rows so removal or resampling of one copy cannot affect another.
+        let copy_overview = || -> Result<bool> {
+            Ok(db
+                .prepare_cached(
+                    "INSERT INTO visual_vectors(asset_id,sample_id,digest,model,vector)
+                SELECT ?1,NULL,?2,?3,v.vector FROM assets a
+                CROSS JOIN visual_vectors v ON v.asset_id=a.id AND v.model=?3
+                    AND ifnull(v.sample_id,0)=0 AND v.digest=?2
+                WHERE a.state='ready' AND a.sha256=?2 AND a.id<>?1
+                    AND json_extract(a.metadata,'$.kind')=?4 LIMIT 1",
+                )?
+                .execute(params![
+                    self.id,
+                    self.digest,
+                    model,
+                    if self.video { "video" } else { "image" }
+                ])?
+                == 1)
+        };
+        let mut save = |sample: Option<i64>, v: Option<Vec<f32>>| -> Result<()> {
+            if let Some(v) = v {
+                check(&v)?;
+                let blob: Vec<u8> = v.into_iter().flat_map(f32::to_le_bytes).collect();
+                insert.execute(params![self.id, sample, self.digest, model, blob])?;
+                stats.encoded += 1;
+            } else {
+                stats.reused += 1;
+            }
             if retire_cover {
                 retire_cover = false;
                 db.prepare_cached("DELETE FROM visual_vectors WHERE asset_id=?1 AND model=?2 AND sample_id IS NULL")?
                     .execute(params![self.id,model])?;
             }
-            stats.encoded += 1;
             Ok(())
         };
         if !self.video {
             if !cached(0)? {
                 self.unchanged()?;
+                if copy_overview()? {
+                    return save(None, None);
+                }
                 let v = encode(Input::Image(&self.path))?;
                 self.unchanged()?;
-                save(None, v)?;
+                save(None, Some(v))?;
             }
             return Ok(());
         }
         if self.policy.is_none() {
             stats.unsampled_videos += 1;
             if !cached(0)? && db.table_exists(None, "posters")? {
+                if copy_overview()? {
+                    return save(None, None);
+                }
                 let cover: Option<Vec<u8>> = db
                     .prepare_cached("SELECT png FROM posters WHERE asset_id=?1 AND digest=?2")?
                     .query_row(params![self.id, self.digest], |r| r.get(0))
                     .optional()?;
                 if let Some(bytes) = cover {
-                    save(None, encode(Input::Preview(&bytes))?)?;
+                    save(None, Some(encode(Input::Preview(&bytes))?))?;
                 }
             }
             return Ok(());
         }
         // Store one vector at a time. Cached frames work even with the drive offline.
-        let mut frames =
-            db.prepare_cached("SELECT id FROM samples WHERE asset_id=?1 ORDER BY pts_us")?;
+        let mut frames = db.prepare_cached(
+            "SELECT id,pts_us,dhash FROM samples WHERE asset_id=?1 ORDER BY pts_us",
+        )?;
         let mut rows = frames.query([self.id])?;
         let mut preview = db.prepare_cached("SELECT jpeg FROM samples WHERE id=?1")?;
+        let mut copy_scene = db.prepare_cached(
+            "INSERT INTO visual_vectors(asset_id,sample_id,digest,model,vector)
+            SELECT ?1,?2,?3,?4,v.vector FROM assets a
+            CROSS JOIN sample_runs r ON r.asset_id=a.id AND r.digest=?3 AND r.policy=?5
+            CROSS JOIN samples s ON s.asset_id=a.id AND s.pts_us=?6 AND s.dhash=?7
+            CROSS JOIN visual_vectors v ON v.asset_id=a.id AND v.model=?4
+                AND ifnull(v.sample_id,0)=s.id AND v.digest=?3
+            WHERE a.state='ready' AND a.sha256=?3 AND a.id<>?1 LIMIT 1",
+        )?;
         let mut missing = 0usize;
         while let Some(row) = rows.next()? {
             stop.check()?;
@@ -115,9 +156,22 @@ impl Asset {
             if cached(id)? {
                 continue;
             }
+            if copy_scene.execute(params![
+                self.id,
+                id,
+                self.digest,
+                model,
+                self.policy,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?
+            ])? == 1
+            {
+                save(Some(id), None)?;
+                continue;
+            }
             let jpeg: Option<Vec<u8>> = preview.query_row([id], |r| r.get(0))?;
             match jpeg.as_deref() {
-                Some(jpeg) => save(Some(id), encode(Input::Preview(jpeg))?)?,
+                Some(jpeg) => save(Some(id), Some(encode(Input::Preview(jpeg))?))?,
                 None => missing += 1,
             }
         }
@@ -150,7 +204,7 @@ impl Asset {
             if let Some(id) = id {
                 let v = encode(Input::Preview(&frame.jpeg))?;
                 self.unchanged()?;
-                save(Some(id), v)?;
+                save(Some(id), Some(v))?;
                 missing -= 1;
             }
             Ok(())
