@@ -1,5 +1,5 @@
-use super::{Hit, rank};
-use crate::store::{self, identity, stamp};
+use super::{Hit, matrix};
+use crate::store::{identity, stamp};
 use anyhow::{Result, ensure};
 use origin_media::matching::{Evidence, Reference};
 use serde::Serialize;
@@ -76,9 +76,7 @@ pub fn search_refined(
     // Read ranks and file stamps from a single snapshot, then release the
     // catalog before doing potentially slow I/O on removable storage.
     let (mut hits, sources) = {
-        let mut db = store::reader(catalog)?;
-        let tx = db.transaction()?;
-        let hits = rank(&tx, model, query, limit.max(SHORTLIST))?;
+        let (tx, hits) = matrix::ranked(catalog, model, query, limit.max(SHORTLIST))?;
         let mut stmt = tx.prepare(
             "SELECT r.path,r.identity,a.bytes,a.modified_ns
             FROM assets a JOIN roots r ON a.root_id=r.id WHERE a.id=?1",

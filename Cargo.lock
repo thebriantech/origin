@@ -2947,6 +2947,7 @@ dependencies = [
  "file-id",
  "memchr",
  "origin-media",
+ "rayon",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2954,6 +2955,7 @@ dependencies = [
  "tempfile",
  "walkdir",
  "windows",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

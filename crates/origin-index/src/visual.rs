@@ -1,4 +1,5 @@
 //! Incremental visual index. The encoder and its model files live outside the catalog.
+mod matrix;
 mod refine;
 use crate::store::{self, Writer, identity, stamp};
 use anyhow::{Result, ensure};
@@ -297,8 +298,7 @@ pub fn reference(catalog: &Path, model: &str, asset: i64, sample: Option<i64>) -
 
 /// Exact cosine ranking. Retain the best frame per asset and at most k results.
 pub fn search(catalog: &Path, model: &str, query: &[f32], limit: usize) -> Result<Vec<Hit>> {
-    let db = store::reader(catalog)?;
-    rank(&db, model, query, limit)
+    Ok(matrix::ranked(catalog, model, query, limit)?.1)
 }
 
 fn rank(db: &Connection, model: &str, query: &[f32], limit: usize) -> Result<Vec<Hit>> {

@@ -119,3 +119,9 @@ python benchmarks/vision_smoke.py target/release/origin smoke/vision/gallery --p
 ```
 
 Omit `--prepare DATA` to reuse a generated gallery with its sibling query images. The standard Rust test suite requires neither the model pack nor ONNX Runtime.
+
+## Search memory and freshness
+
+Repeated searches share one immutable visual matrix per process. The first query loads full-precision vectors in blocks of 32 and later queries score every vector in parallel. Per-asset maximums and ties use the same order as streaming SQLite search. The result rows and refinement metadata share one SQLite snapshot. A committed catalog change, a different catalog or a different model invalidates the cache. Name filters use a separate projection of lowercase paths, IDs and filter fields. Full JSON and thumbnails are loaded for the requested page.
+
+The default visual cache budget is the smaller of 4 GiB and one eighth of physical memory. The limit is also capped at a third of free memory at build time. Set `ORIGIN_VECTOR_CACHE_MIB=0` to use streaming SQLite ranking or supply a smaller budget in MiB. Systems without a memory probe use a conservative 256 MiB budget. A million vectors of 768 float32 values take about 2.9 GiB of cache. Process peaks can include another 256 MiB of read-only SQLite mappings, model sessions, name data and query buffers. When the matrix does not fit, Origin falls back to streaming. Name projection falls back to streaming after two million entries or 64 MiB of path data. Idle caches expire after roughly 90–105 seconds.

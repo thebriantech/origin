@@ -76,6 +76,10 @@ impl<T: Send + Sync + 'static> Cache<T> {
         let e = slot.as_mut().unwrap();
         let before = version(&e.observer)?;
         let db = reader(&path)?;
+        // Let SQLite map read-only database pages where supported. WAL pages
+        // and unsupported VFS implementations still take the regular read path.
+        #[cfg(target_pointer_width = "64")]
+        let _ = db.pragma_update(None, "mmap_size", 256i64 << 20);
         db.execute_batch("BEGIN; SELECT 1 FROM roots LIMIT 1;")?;
         let after = version(&e.observer)?;
         if before != after || e.version != before {

@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 memchr = "2"
+rayon = "1.12"
 anyhow.workspace = true
 origin-media = { path = "../origin-media" }
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -18,4 +19,5 @@ walkdir = "2"
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
+windows-sys = {version="0.61.2", features=["Win32_System_SystemInformation"]}
 windows = {version="0.52.0", features=["Foundation","Media_Ocr","Storage_Streams","Graphics_Imaging"]}
