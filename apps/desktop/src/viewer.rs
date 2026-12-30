@@ -55,7 +55,78 @@ fn large(img: ::image::DynamicImage) -> image::Handle {
     image::Handle::from_rgba(img.width(), img.height(), img.into_raw())
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Clip {
+    frames: skim::Frames,
+}
+
+impl Clip {
+    fn load(asset: Option<i64>, path: &Path) -> Self {
+        let frames = if let Some(id) = asset
+            && origin_media::kind(path) == Some(Kind::Video)
+        {
+            skim::frames(id, path)
+        } else {
+            vec![]
+        };
+        Self { frames }
+    }
+
+    fn nearest(&self, ms: u64) -> Option<&(u64, image::Handle)> {
+        self.frames.iter().min_by_key(|(at, _)| at.abs_diff(ms))
+    }
+
+    fn strip(&self, ms: u64, width: f32, p: Palette) -> Element<'_, Msg> {
+        let mut row = Row::new().spacing(7);
+        let count = self
+            .frames
+            .len()
+            .min((width / 108.).floor().max(2.) as usize);
+        let positions: Vec<_> = (0..count)
+            .map(|i| i * (self.frames.len() - 1) / count.saturating_sub(1).max(1))
+            .collect();
+        let selected = positions
+            .iter()
+            .min_by_key(|&&i| self.frames[i].0.abs_diff(ms))
+            .copied();
+        for i in positions {
+            let (time, handle) = &self.frames[i];
+            let active = selected == Some(i);
+            let frame = column![
+                image(handle.clone())
+                    .content_fit(iced::ContentFit::Contain)
+                    .width(Fill)
+                    .height(54),
+                text(clock(*time))
+                    .size(12)
+                    .color(if active { p.accent } else { p.dim })
+            ]
+            .align_x(Alignment::Center)
+            .spacing(4);
+            row = row.push(
+                button(frame)
+                    .width(Fill)
+                    .padding(4)
+                    .on_press(Msg::Jump(*time))
+                    .style(move |_, s| {
+                        let mut style = style(p, false, s);
+                        if active {
+                            style.background = Some(p.selected.into());
+                            style.border = border::rounded(7).width(1.5).color(p.accent);
+                        }
+                        style
+                    }),
+            );
+        }
+        row.into()
+    }
+}
+
 pub struct Viewer {
+    origin: u64,
+    clip: Option<Clip>,
+    dragging: bool,
+    queued: bool,
     path: PathBuf,
     cursor: u64,
     end: u64,
@@ -68,6 +139,10 @@ impl App {
     pub fn inspect(&mut self, path: PathBuf, at: u64) -> Task<Msg> {
         self.viewer = Some(Viewer {
             path,
+            origin: at,
+            clip: None,
+            dragging: false,
+            queued: false,
             cursor: at,
             end: 0,
             pending: false,
@@ -77,36 +152,66 @@ impl App {
         self.seek()
     }
     pub fn scrub(&mut self, at: u64) {
-        if let Some(v) = &mut self.viewer
-            && !v.pending
-        {
-            v.cursor = at.min(v.end.saturating_sub(1));
+        if let Some(v) = &mut self.viewer {
+            v.dragging = true;
+            v.cursor = if v.end > 0 {
+                at.min(v.end.saturating_sub(1))
+            } else {
+                at
+            };
         }
     }
     pub fn seek(&mut self) -> Task<Msg> {
         let Some(v) = &mut self.viewer else {
             return Task::none();
         };
+        v.dragging = false;
         if v.pending {
+            v.queued = true;
             return Task::none();
         }
+        v.queued = false;
         v.pending = true;
         v.error = None;
         self.preview_id += 1;
         let id = self.preview_id;
         let path = v.path.clone();
         let at = v.cursor;
+        let initial = v.clip.is_none();
+        let asset = self
+            .page
+            .cards
+            .iter()
+            .find(|card| card.path == path)
+            .and_then(|card| card.asset);
         Task::perform(
-            async move { decode(&path, at).map_err(|e| format!("{e:#}")) },
-            move |result| Msg::Decoded(id, result),
+            async move {
+                let clip = initial.then(|| Clip::load(asset, &path));
+                (clip, decode(&path, at).map_err(|e| format!("{e:#}")))
+            },
+            move |(clip, result)| Msg::Decoded(id, clip, result),
         )
     }
-    pub fn decoded(&mut self, id: u64, result: Result<Preview, String>) {
+    pub fn decoded(
+        &mut self,
+        id: u64,
+        clip: Option<Clip>,
+        result: Result<Preview, String>,
+    ) -> Task<Msg> {
         if id != self.preview_id {
-            return;
+            return Task::none();
         }
         if let Some(v) = &mut self.viewer {
             v.pending = false;
+            if let Some(clip) = clip {
+                v.clip = Some(clip)
+            }
+            if v.queued && !v.dragging {
+                return self.seek();
+            }
+            if v.dragging {
+                return Task::none();
+            }
             match result {
                 Ok(p) => {
                     v.cursor = p.at;
@@ -120,9 +225,17 @@ impl App {
             }
             #[cfg(feature = "ui-smoke")]
             if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
+                if std::env::var_os("ORIGIN_TEST_SCRUB").is_some()
+                    && v.cursor == v.origin
+                    && v.end > 1
+                {
+                    let target = v.end / 3;
+                    self.scrub(target);
+                }
                 self.snapshot_pending = true;
             }
         }
+        Task::none()
     }
 }
 
@@ -141,7 +254,15 @@ impl Viewer {
         ]
         .align_y(Alignment::Center)
         .spacing(12);
-        let content: Element<'_, Msg> = if let Some(err) = &self.error {
+        let nearest = self.clip.as_ref().and_then(|c| c.nearest(self.cursor));
+        let cached = nearest.filter(|_| self.dragging || self.pending || self.error.is_some());
+        let content: Element<'_, Msg> = if let Some((_, h)) = cached {
+            image(h.clone())
+                .width(Fill)
+                .height(Fill)
+                .content_fit(iced::ContentFit::Contain)
+                .into()
+        } else if let Some(err) = &self.error {
             text(short(err, 140)).into()
         } else if let Some(h) = &self.frame {
             image(h.clone())
@@ -161,6 +282,11 @@ impl Viewer {
                 .style(move |_| skin(p.panel))
         ]
         .spacing(15);
+        if let Some(clip) = &self.clip
+            && !clip.frames.is_empty()
+        {
+            body = body.push(clip.strip(self.cursor, app.width - 48., p));
+        }
         if self.end > 1 {
             let timeline =
                 iced::widget::slider(0.0..=(self.end - 1) as f64, self.cursor as f64, |v| {
@@ -179,13 +305,36 @@ impl Viewer {
                     play,
                     text(clock(self.cursor)),
                     timeline,
-                    text(clock(self.end))
+                    text(clock(self.end)),
+                    app.action(
+                        if self.origin == 0 {
+                            "Start"
+                        } else {
+                            "Return to match"
+                        },
+                        Msg::Jump(self.origin),
+                        false
+                    )
                 ]
                 .align_y(Alignment::Center)
                 .spacing(16),
             );
         }
-        let note = if self.pending {
+        let hint;
+        let note = if let Some((ms, _)) = cached {
+            hint = format!(
+                "Cached scene at {}   ·   {}",
+                clock(*ms),
+                if self.error.is_some() {
+                    "Original unavailable. Reconnect the drive or refresh the folder."
+                } else if self.pending {
+                    "Loading original…"
+                } else {
+                    "Release to inspect the selected time."
+                }
+            );
+            &hint
+        } else if self.pending {
             "Loading preview…"
         } else if app.playing || app.message != app.page.note {
             &app.message
@@ -213,4 +362,17 @@ fn inspect_still_and_missing_source() {
     ::image::RgbImage::new(640, 360).save(&file).unwrap();
     let p = decode(&file, 0).unwrap();
     assert_eq!((p.at, p.end), (0, 0));
+}
+#[test]
+fn scrub_preview_uses_real_timestamps_and_handles_sparse_cache() {
+    let mut clip = Clip::default();
+    assert!(clip.nearest(500).is_none());
+    clip.frames = [50, 80, 2500]
+        .into_iter()
+        .map(|at| (at, image::Handle::from_rgba(1, 1, vec![0; 4])))
+        .collect();
+    assert_eq!(clip.nearest(0).unwrap().0, 50);
+    assert_eq!(clip.nearest(140).unwrap().0, 80);
+    assert_eq!(clip.nearest(2400).unwrap().0, 2500);
+    assert_eq!(clip.nearest(u64::MAX).unwrap().0, 2500);
 }

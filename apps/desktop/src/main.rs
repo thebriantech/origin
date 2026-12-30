@@ -226,7 +226,8 @@ enum Msg {
     Scrub(u64),
     Seek,
     Back,
-    Decoded(u64, Result<viewer::Preview, String>),
+    Jump(u64),
+    Decoded(u64, Option<viewer::Clip>, Result<viewer::Preview, String>),
     Play(PathBuf, u64),
     Played(Result<(), String>),
     Copy(String),
@@ -485,7 +486,11 @@ impl App {
                 self.hover.reset();
                 return self.inspect(p, t);
             }
-            Msg::Decoded(id, result) => self.decoded(id, result),
+            Msg::Jump(ms) => {
+                self.scrub(ms);
+                return self.seek();
+            }
+            Msg::Decoded(id, clip, result) => return self.decoded(id, clip, result),
             Msg::Scrub(ms) => self.scrub(ms),
             Msg::Seek => return self.seek(),
             Msg::Query(s) => self.query = s,

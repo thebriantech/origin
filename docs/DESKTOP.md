@@ -24,6 +24,10 @@ The gallery adapts from two to six columns. In the browser the play badge shows 
 
 Rest the pointer on a video thumbnail to cycle silently through up to 12 cached scene images. Move horizontally across it to choose a frame. The Preview badge shows the actual time. Click to audition that position or move off the thumbnail to restore the original match. Clicking the filename still opens the match. Skimming uses the local catalog only. Videos without cached scene JPEGs keep their normal thumbnail.
 
+### Timeline
+
+Open a result by filename. Click a frame in the filmstrip or drag the slider. The main preview follows the nearest cached scene while dragging and displays its actual timestamp in the footer. On release Origin requests the original frame. If you seek again during decoding, only the latest position remains queued. **Return to match** restores the original result position. For a result at zero the button reads **Start**. Without cached frames the slider still seeks on release. Disconnected originals can only show cached images.
+
 ### Sound AI
 
 Place the [CLAP pack](SOUND.md) in `clap` beside the executable or set `ORIGIN_CLAP_DIR`. Refresh a folder to index standalone sounds. Choose **Sound AI**, type a description (English currently works best) and press Enter. Clear the field and click **Use sound** to pick a reference. Select a waveform to audition the matching window. Use **Find sound** for precise matching in a single file. Enable video audio under **Import options** or with `index-sounds --videos` in the CLI.
