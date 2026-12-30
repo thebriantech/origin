@@ -84,6 +84,14 @@ fn main() -> iced::Result {
             } else {
                 job
             };
+            #[cfg(feature = "ui-smoke")]
+            let job = match (
+                std::env::var_os("ORIGIN_TEST_SOUND"),
+                std::env::var_os("ORIGIN_TEST_TRACK"),
+            ) {
+                (Some(q), Some(t)) => Job::Locate(q.into(), t.into()),
+                _ => job,
+            };
             let task = app.start(job);
             (app, task)
         })
@@ -95,6 +103,8 @@ enum Msg {
     Search,
     Names,
     PickImage,
+    PickSound,
+    Sound(PathBuf, PathBuf),
     Image(PathBuf),
     All,
     Browse(usize),
@@ -234,6 +244,7 @@ impl App {
                 }
             }
             Msg::Cancel => self.busy = false,
+            Msg::Sound(q, p) => return self.start(Job::Locate(q, p)),
             Msg::Image(p) => return self.start(Job::Visual(Visual::Image(p))),
             Msg::Add(p) => {
                 self.query.clear();
@@ -243,6 +254,25 @@ impl App {
             Msg::All => {
                 self.query.clear();
                 return self.start(Job::Browse(String::new(), 0));
+            }
+            Msg::PickSound => {
+                self.busy = true;
+                return Task::perform(
+                    async {
+                        let query = rfd::FileDialog::new()
+                            .set_title("1 of 2   •   Choose a sound effect (20 ms to 10 seconds)")
+                            .add_filter("Reference sound", &["wav", "mp3", "flac"])
+                            .pick_file()?;
+                        let track = rfd::FileDialog::new()
+                            .set_title("2 of 2   •   Choose the video or recording to search")
+                            .add_filter("Search in", &["mp4", "mov", "wav", "mp3", "flac"])
+                            .pick_file()?;
+                        Some((query, track))
+                    },
+                    |paths: Option<(PathBuf, PathBuf)>| {
+                        paths.map_or(Msg::Cancel, |(q, t)| Msg::Sound(q, t))
+                    },
+                );
             }
             Msg::PickImage => {
                 self.busy = true;
@@ -312,6 +342,7 @@ impl App {
                 .align_y(Alignment::Center),
                 self.action("+   Add folder", Msg::Pick, true),
                 self.action("All media", Msg::All, false),
+                self.action("Find sound", Msg::PickSound, false),
                 text("SOURCE FOLDERS").size(12).color(DIM),
                 scrollable(folders).height(Fill),
                 text("Local library   /   MVP").size(13).color(DIM)
@@ -334,7 +365,7 @@ impl App {
         ]
         .spacing(10)
         .align_y(Alignment::Center);
-        let title = if self.page.roots.is_empty() {
+        let title = if self.page.title.is_empty() {
             "Your library".to_owned()
         } else {
             short(&self.page.title, 52)

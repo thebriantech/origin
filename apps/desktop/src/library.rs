@@ -17,6 +17,7 @@ pub enum Visual {
 pub const PAGE: usize = 12;
 #[derive(Debug, Clone)]
 pub enum Job {
+    Locate(PathBuf, PathBuf),
     Visual(Visual),
     Add(PathBuf),
     Browse(String, usize),
@@ -97,6 +98,33 @@ pub fn run(job: Job, mut report: impl FnMut(String)) -> Result<Page> {
     let db = database()?;
     let mut page = Page::default();
     match job {
+        Job::Locate(reference, track) => {
+            report("Listening for the reference in the selected track…".into());
+            let hit = origin_media::audio::locate(&reference, &track)?
+                .context("No candidate above 0.35. Try a clearer sound.")?;
+            let video = matches!(origin_media::kind(&track), Some(origin_media::Kind::Video));
+            page.title = format!(
+                "Sound candidate   ·   {}",
+                reference.file_name().unwrap_or_default().to_string_lossy()
+            );
+            page.note = "Estimated offset only. Similar sounds may produce false matches.".into();
+            page.cards.push(Card {
+                preview: if video {
+                    frame(&track, hit.at_ms)
+                } else {
+                    None
+                },
+                path: track,
+                kind: if video {
+                    "video".into()
+                } else {
+                    "audio".into()
+                },
+                time: Some(hit.at_ms),
+                detail: format!("Correlation {:.3}   ·   Check by ear", hit.score),
+            });
+            page.count = 1;
+        }
         Job::Visual(input) => {
             ensure!(db.is_file(), "Add a folder before searching.");
             report("Searching the visual index…".into());
