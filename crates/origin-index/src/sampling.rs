@@ -84,8 +84,40 @@ pub fn run(
     mode: Mode,
     budget: u64,
     refresh: bool,
+    failure: impl FnMut(&Path, &anyhow::Error),
+) -> Result<Summary> {
+    run_selected(
+        root,
+        catalog,
+        Options {
+            mode,
+            budget,
+            refresh,
+            asset_id: None,
+        },
+        failure,
+    )
+}
+
+pub struct Options {
+    pub mode: Mode,
+    pub budget: u64,
+    pub refresh: bool,
+    pub asset_id: Option<i64>,
+}
+
+pub fn run_selected(
+    root: &Path,
+    catalog: &Path,
+    options: Options,
     mut failure: impl FnMut(&Path, &anyhow::Error),
 ) -> Result<Summary> {
+    let Options {
+        mode,
+        budget,
+        refresh,
+        asset_id,
+    } = options;
     ensure!(catalog.is_file(), "run index before sample");
     let root = root.canonicalize()?;
     let key = identity(&root)?;
@@ -106,6 +138,16 @@ pub fn run(
         }
         Mode::Adaptive => "adaptive-v2".into(),
     };
+    if let Some(asset) = asset_id {
+        ensure!(
+            db.prepare(
+                "SELECT 1 FROM assets WHERE root_id=?1 AND id=?2 AND state='ready'
+                AND json_extract(metadata,'$.kind')='video'"
+            )?
+            .exists(params![id, asset])?,
+            "asset {asset} is not an indexed video in this folder"
+        );
+    }
     db.execute_batch(
         "CREATE TEMP TABLE staging(pts_us INTEGER PRIMARY KEY,reason TEXT,dhash TEXT,jpeg BLOB);
         CREATE INDEX temp.stage_images ON staging(pts_us) WHERE jpeg IS NOT NULL;",
@@ -126,11 +168,11 @@ pub fn run(
                 "SELECT a.id,a.relative_path,a.sha256,a.bytes,a.modified_ns,
                     coalesce(s.digest=a.sha256 AND s.policy=?3,0)
              FROM assets a LEFT JOIN sample_runs s ON s.asset_id=a.id
-             WHERE a.root_id=?1 AND a.state='ready' AND a.id>?2
+             WHERE a.root_id=?1 AND a.state='ready' AND a.id>?2 AND (?4 IS NULL OR a.id=?4)
                AND json_extract(a.metadata,'$.kind')='video'
              ORDER BY a.id LIMIT 1",
             )?
-            .query_row(params![id, cursor, policy], |r| {
+            .query_row(params![id, cursor, policy, asset_id], |r| {
                 Ok(Video {
                     id: r.get(0)?,
                     relative: r.get(1)?,

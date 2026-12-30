@@ -59,6 +59,9 @@ enum Action {
         /// Use fixed grid intervals instead of adaptive selection.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         interval_ms: Option<u32>,
+        /// Restrict sampling to one ready video ID from list.
+        #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
+        asset_id: Option<i64>,
         /// Global JPEG cache budget in MiB. Zero keeps timestamps only.
         #[arg(long, default_value_t = 256)]
         cache_mib: u32,
@@ -242,17 +245,21 @@ fn main() -> Result<()> {
         Action::Sample {
             folder,
             interval_ms,
+            asset_id,
             cache_mib,
             refresh,
         } => {
             use origin_media::sampling::Mode;
             let mode = interval_ms.map_or(Mode::Adaptive, Mode::Fixed);
-            let stats = origin_index::sampling::run(
+            let stats = origin_index::sampling::run_selected(
                 &folder,
                 &catalog()?,
-                mode,
-                u64::from(cache_mib) * 1024 * 1024,
-                refresh,
+                origin_index::sampling::Options {
+                    mode,
+                    budget: u64::from(cache_mib) * 1024 * 1024,
+                    refresh,
+                    asset_id,
+                },
                 |path, e| eprintln!("{}: {e:#}", path.display()),
             )?;
             writeln!(out, "{}", serde_json::to_string(&stats)?)?;

@@ -49,6 +49,26 @@ fn rank_once_per_source_resume_and_invalidate() -> anyhow::Result<()> {
         })
     };
     assert_eq!(sample(0)?.selected, 4);
+    let mut video_id = None;
+    sampling::list(&db, None, |row| {
+        video_id = row["asset_id"].as_i64();
+        Ok(())
+    })?;
+    let selected = |id| {
+        sampling::run_selected(
+            &root,
+            &db,
+            sampling::Options {
+                mode: Mode::Fixed(500),
+                budget: 0,
+                refresh: false,
+                asset_id: Some(id),
+            },
+            |_, e| panic!("{e}"),
+        )
+    };
+    assert_eq!(selected(video_id.unwrap())?.skipped, 1);
+    assert!(selected(i64::MAX).is_err());
     let mut calls = 0;
     let result = embed(
         &db,
