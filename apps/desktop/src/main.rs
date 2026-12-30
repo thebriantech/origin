@@ -67,6 +67,10 @@ fn main() -> iced::Result {
                 query: String::new(),
                 page: Page::default(),
                 busy: false,
+                demo: std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|dir| dir.join("Demo")))
+                    .filter(|dir| dir.is_dir()),
                 playing: false,
                 message: String::new(),
                 logo: library::handle(logo),
@@ -127,6 +131,7 @@ struct App {
     page: Page,
     busy: bool,
     playing: bool,
+    demo: Option<PathBuf>,
     message: String,
     logo: image::Handle,
 }
@@ -426,6 +431,12 @@ impl App {
             } else {
                 ("No matches", "Try a shorter name or clear your search.")
             };
+            let mut actions = row![self.action("+   Add folder", Msg::Pick, true)].spacing(12);
+            if let Some(path) = &self.demo
+                && self.page.roots.is_empty()
+            {
+                actions = actions.push(self.action("Load demo", Msg::Add(path.clone()), false));
+            }
             grid = grid.push(
                 container(
                     column![
@@ -433,7 +444,7 @@ impl App {
                         image(self.logo.clone()).width(72).height(72),
                         text(lead).size(26),
                         text(tip).size(16).color(DIM).align_x(Alignment::Center),
-                        self.action("+   Add folder", Msg::Pick, true),
+                        actions,
                         vertical_space().height(48)
                     ]
                     .spacing(18)
