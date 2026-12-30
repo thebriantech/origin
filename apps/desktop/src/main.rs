@@ -481,36 +481,40 @@ impl App {
                     .center_y(122)
                     .into(),
                 };
-                let preview: Element<'_, Msg> =
-                    if card.kind == "audio" || card.kind == "video" {
-                        button(preview)
-                            .width(Fill)
-                            .padding(0)
-                            .on_press_maybe((!self.playing).then(|| {
-                                Msg::Play(card.path.clone(), card.time.unwrap_or_default())
-                            }))
-                            .style(|_, s| style(false, s))
-                            .into()
-                    } else {
-                        preview
-                    };
+                let play = || {
+                    (!self.playing && !self.busy)
+                        .then(|| Msg::Play(card.path.clone(), card.time.unwrap_or_default()))
+                };
+                let preview: Element<'_, Msg> = if card.kind == "audio" || card.kind == "video" {
+                    button(preview)
+                        .width(Fill)
+                        .padding(0)
+                        .on_press_maybe(play())
+                        .style(|_, s| style(false, s))
+                        .into()
+                } else {
+                    preview
+                };
                 let name = card.path.file_name().unwrap_or_default().to_string_lossy();
                 let path = card.path.display().to_string();
                 let label = card
                     .time
                     .map(clock)
                     .unwrap_or_else(|| card.kind.to_uppercase());
+                let control: Element<'_, Msg> = if card.kind == "video" {
+                    button(text(format!("Play  {label}")).size(13))
+                        .padding([5, 2])
+                        .on_press_maybe(play())
+                        .style(button::text)
+                        .into()
+                } else {
+                    text(label).size(13).color(ACCENT).into()
+                };
                 let mut info = column![
                     preview,
                     text(short(&name, 26)).size(15),
                     row![
-                        text(if card.kind == "video" {
-                            format!("Play  {label}")
-                        } else {
-                            label
-                        })
-                        .size(13)
-                        .color(ACCENT),
+                        control,
                         horizontal_space(),
                         button(text("Copy").size(13))
                             .on_press(Msg::Copy(path))
