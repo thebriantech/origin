@@ -63,4 +63,4 @@ Models and personal media stay outside Git. Later work may include clip alignmen
 - If the correct file rarely reaches the candidate list, change sampling or retrieval before tuning geometric verification.
 - If top candidates are good but exact matches are unreliable, ship ranked suggestions with timestamps and withhold the verified badge.
 - If indexing is slow, profile decode, preprocessing, inference and writes separately. Optimize the measured bottleneck.
-- Before public distribution, select the project license, review the distribution terms for every bundled model and binary, document downloads and publish third-party notices. Apache-2.0 is a proposal for original code only.
+- Origin's original code uses Apache-2.0. Check third-party licenses and notices before each release. Keep models and external runtimes out of the public core archives.

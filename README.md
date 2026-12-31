@@ -115,3 +115,7 @@ The same index should answer a description like *a fishing boat passing under a 
 5. [Sound retrieval experiment](docs/SOUND.md) — compare CLAP and waveform matching in a standalone Python benchmark. The Rust CLI does not yet search audio content.
 
 The next experiments will test whether screenshot matching identifies the right shot among similar takes and whether the same desktop UI works with and without GPU acceleration.
+
+## License
+
+Origin's original code is licensed under [Apache-2.0](LICENSE). Third-party libraries, models and runtime packages retain their own licenses.
