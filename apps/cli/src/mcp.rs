@@ -239,7 +239,7 @@ impl Server<'_> {
                     return err(-32602, "Missing protocolVersion");
                 }
                 self.phase = 1;
-                json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"origin","version":"dev"}})
+                json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"origin","version":env!("CARGO_PKG_VERSION")}})
             }
             "ping" => json!({}),
             _ if self.phase != 2 => return err(-32002, "Not initialized"),
@@ -320,6 +320,10 @@ fn read_only_session() -> Result<()> {
         .collect();
     assert_eq!(rows.len(), 7);
     assert_eq!(rows[0]["error"]["code"], -32002);
+    assert_eq!(
+        rows[1]["result"]["serverInfo"]["version"],
+        env!("CARGO_PKG_VERSION")
+    );
     assert!(rows[2]["result"]["tools"].as_array().unwrap().len() >= 9);
     assert!(
         rows[3]["result"]["content"][0]["text"]

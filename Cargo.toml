@@ -4,7 +4,7 @@ default-members = ["apps/cli"]
 members = ["apps/cli", "apps/bench", "apps/desktop", "crates/origin-media", "crates/origin-index", "crates/origin-vision", "crates/origin-player"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 edition = "2024"
 license = "Apache-2.0"
 publish = false

@@ -2892,7 +2892,7 @@ dependencies = [
 
 [[package]]
 name = "origin-bench"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -2907,7 +2907,7 @@ dependencies = [
 
 [[package]]
 name = "origin-cli"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -2923,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "origin-desktop"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "anyhow",
  "clipboard-win",
@@ -2943,7 +2943,7 @@ dependencies = [
 
 [[package]]
 name = "origin-index"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "anyhow",
  "file-id",
@@ -2962,7 +2962,7 @@ dependencies = [
 
 [[package]]
 name = "origin-media"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "anyhow",
  "image 0.25.10",
@@ -2975,7 +2975,7 @@ dependencies = [
 
 [[package]]
 name = "origin-player"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "anyhow",
  "libloading 0.8.9",
@@ -2984,7 +2984,7 @@ dependencies = [
 
 [[package]]
 name = "origin-vision"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "anyhow",
  "image 0.25.10",
