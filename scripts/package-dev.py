@@ -70,7 +70,9 @@ def main():
         info = stage / "BUILD.txt"
         info.write_text(f"Origin dev {revision}\n{system} x64 / {kind}\n", encoding="utf-8")
         files["BUILD.txt"] = info
-        tmp = stage / archive.name
+        # On Windows, renaming a ZIP out of a private temp directory keeps
+        # the creator-only ACL. Create it next to its destination instead.
+        tmp = args.out / (stage.name + ".partial") if WINDOWS else stage / archive.name
         if WINDOWS:
             with zipfile.ZipFile(tmp, "x", zipfile.ZIP_DEFLATED, compresslevel=1) as output:
                 for path, source in files.items():
