@@ -74,7 +74,7 @@ $runtime = python -c "from pathlib import Path; import onnxruntime as ort; print
 
 For all search modes, add `-Clap ./models/clap -Language ./models/multilingual -Whisper ./whisper/bin/Release -WhisperModel ./whisper/ggml-tiny.bin` to the packaging command. The script includes `origin-cli.exe` for [MCP](MCP.md). Run `origin-cli.exe` with `ORT_DYLIB_PATH` set to the bundled runtime and `--model-dir` pointing to the appropriate model directory.
 
-The script needs a fresh destination. It copies binaries and model data locally. It does not include user data, sample media or a database. Keep the folder together. This is an unsigned developer build. Distribution, third-party license review, installer and update handling remain release work.
+The script needs a fresh destination. It copies binaries and model data locally. It does not include user data, sample media or a database. Keep the folder together. This is an unsigned developer build. Keep this bundle private. The [public core archives](BUILDS.md) exclude the models and external runtimes.
 
 For embedded playback, set `ORIGIN_MPV_LIBRARY` to an absolute library path or install the runtime beside the executable on Windows or as `libmpv.so.2` on Ubuntu. Run `cargo test -p origin-player -- --ignored` with FFmpeg and libmpv to check pause, seek, replay and audio without speaker output.
 

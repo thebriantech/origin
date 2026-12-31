@@ -4,13 +4,15 @@
 <h1 align="center">Origin</h1>
 <p align="center">Find the original image, video frame or sound effect in your local media library.</p>
 
-**Status — [Windows and Ubuntu desktop builds](docs/BUILDS.md) and Rust CLI.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Search [sound effects](docs/SOUND.md) by description or example, inspect a timeline and find OCR or speech with literal or multilingual queries. Connect an agent via the [read-only MCP server](docs/MCP.md).
+**[Download v0.1.0-alpha.1](https://github.com/thebriantech/origin/releases/tag/v0.1.0-alpha.1)** · [Setup](docs/BUILDS.md) · [Changelog](CHANGELOG.md)
+
+Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Search [sound effects](docs/SOUND.md) by description or example, inspect a timeline and find OCR or speech with literal or multilingual queries. Connect an agent via the [read-only MCP server](docs/MCP.md).
 
 **macOS is untested.** We have not built or tested Origin on Apple Silicon or Intel Macs. Current [builds and tests](docs/COMPATIBILITY.md) cover Windows x64 and Ubuntu x64 only.
 
 ## Try the desktop
 
-Use the [internal build guide](docs/BUILDS.md) to package the native Iced app and the [desktop guide](docs/DESKTOP.md) to try its features. Add local folders, search by description, image or file name, locate a reference sound in one track and preview timed hits.
+Extract the unsigned core archive and launch `Origin.exe` on Windows x64 or `./Origin` on Ubuntu 24.04 x64. Start with filename search. Follow the [setup guide](docs/BUILDS.md) to install media tools, ONNX Runtime and models separately, then use the [desktop guide](docs/DESKTOP.md) to try the other features. Add local folders, search by description, image or file name, locate a reference sound in one track and preview timed hits.
 
 ## Measure performance
 
@@ -112,10 +114,10 @@ The same index should answer a description like *a fishing boat passing under a 
 2. [Architecture proposal](docs/ARCHITECTURE.md) — index lifecycle, search, multilingual data and MCP.
 3. [Evaluation plan](docs/EVALUATION.md) — test corpus, quality metrics and performance budgets.
 4. [Desktop compatibility](docs/COMPATIBILITY.md) — Rust UI, target systems, software rendering and hardware tests.
-5. [Sound retrieval experiment](docs/SOUND.md) — compare CLAP and waveform matching in a standalone Python benchmark. The Rust CLI does not yet search audio content.
+5. [Sound retrieval experiment](docs/SOUND.md) — compare CLAP and waveform matching in a standalone Python benchmark. The Rust CLI also supports `index-sounds` and `search-sounds`.
 
 The next experiments will test whether screenshot matching identifies the right shot among similar takes and whether the same desktop UI works with and without GPU acceleration.
 
 ## License
 
-Origin's original code is licensed under [Apache-2.0](LICENSE). Third-party libraries, models and runtime packages retain their own licenses.
+Origin's original code is licensed under [Apache-2.0](LICENSE). [Third-party libraries, models and runtime packages](THIRD_PARTY.md) retain their own licenses.
