@@ -65,6 +65,11 @@ jobs:
         run: cargo build --release --locked -p origin-cli -p origin-desktop
       - name: Package only the core binaries
         run: python scripts/package-dev.py --out target/archives
+      - name: Validate core archive contents and build identity
+        shell: bash
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          python scripts/verify-core.py target/archives "$version" "$GITHUB_SHA" --system "${RUNNER_OS,,}"
       - name: Test the unpacked Linux app
         if: runner.os == 'Linux'
         run: |
@@ -80,7 +85,9 @@ jobs:
           Expand-Archive $zip.FullName -DestinationPath target
           $dir = "target/$($zip.BaseName)"
           if (!(Test-Path "$dir/Origin.exe")) { throw "Missing desktop app" }
-          & "$dir/origin-cli.exe" --version
+          $expected = (Get-Content "$dir/BUILD.txt" -First 1)
+          $actual = & "$dir/origin-cli.exe" --version
+          if ($actual -ne $expected) { throw "CLI version mismatch" }
       - name: Check Windows rendering in a separate test build
         if: runner.os == 'Windows'
         run: |
