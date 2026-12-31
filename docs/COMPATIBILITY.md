@@ -1,6 +1,12 @@
 # Desktop compatibility plan
 
-**Status — CLI tested on Windows and Linux. [Desktop MVP](DESKTOP.md) tested on Windows x64 with tiny-skia and CPU inference.** GPU paths, Linux and macOS GUI sessions and physical sound output remain untested.
+**Status** — Windows x64 desktop and Ubuntu x64 X11 under Xvfb have been exercised with the CPU build. Native Wayland, physical Linux display and sound output, GPU inference and macOS remain untested.
+
+## Desktop checks
+
+For the application code at `ce61106`, Windows passed 69 workspace tests and Ubuntu 24.04.4 LTS passed 68. Each default run skipped two libmpv tests and a model-dependent test. Windows screenshots covered a local library, playback through EOF, hover controls, light/dark views and fullscreen. The Ubuntu run used an isolated X11 server with a synthetic library, xdotool and the normal desktop binary. It covered filename search, pausing a video, stepping forward and back ten seconds, entering and leaving fullscreen, and switching themes. The test clip used silent audio. These checks do not establish physical device compatibility.
+
+See [internal builds](BUILDS.md) for the archive contents. To repeat the Linux GUI check, run `bash scripts/test-linux-desktop.sh /path/to/extracted-folder /path/to/new-output` with the Ubuntu dependencies from the [desktop workflow](../.github/workflows/desktop.yml). The test creates an isolated catalog and saves only its synthetic GUI screenshots and diagnostics locally.
 
 ## CLI validation
 

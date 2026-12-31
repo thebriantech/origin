@@ -4,11 +4,11 @@
 <h1 align="center">Origin</h1>
 <p align="center">Find the original image, video frame or sound effect in your local media library.</p>
 
-**Status — [Windows desktop MVP](docs/DESKTOP.md) and Rust CLI.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Search [sound effects](docs/SOUND.md) by description or example, inspect a timeline and find OCR or speech with literal or multilingual queries. Connect an agent via the [read-only MCP server](docs/MCP.md).
+**Status — [Windows and Ubuntu desktop builds](docs/BUILDS.md) and Rust CLI.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Search [sound effects](docs/SOUND.md) by description or example, inspect a timeline and find OCR or speech with literal or multilingual queries. Connect an agent via the [read-only MCP server](docs/MCP.md).
 
 ## Try the desktop
 
-Use the [Windows test guide](docs/DESKTOP.md) to build and launch the native Iced app. Add local folders, search by description, image or file name, locate a reference sound in one track and preview timed hits.
+Use the [internal build guide](docs/BUILDS.md) to package the native Iced app and the [desktop guide](docs/DESKTOP.md) to try its features. Add local folders, search by description, image or file name, locate a reference sound in one track and preview timed hits.
 
 ## Measure performance
 
