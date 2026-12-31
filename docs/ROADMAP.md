@@ -1,6 +1,8 @@
 # Origin development plan
 
-**Proposed scope · solo developer · Rust desktop · Windows, macOS and Linux · CPU baseline**
+**Proposed scope · solo developer · Rust desktop · Windows x64 and Ubuntu x64 · CPU baseline**
+
+macOS remains a future target. Builds, testing and packaging for macOS are deferred and do not block the current desktop alpha.
 
 ## Alpha outcome
 
@@ -40,7 +42,7 @@ The identifiers below are local backlog references. No GitHub issues are require
 | O-09 | Test sound retrieval separately from speech | Text and example sounds retrieve standalone SFX and timed sound events in video with transcription disabled | O-01, O-02 |
 | O-05 | Measure indexing, search and storage | Run the [evaluation protocol](EVALUATION.md). Save per-query results, failures and machine details. Include the cost of previews | O-03, O-04, O-08, O-09 |
 | O-06 | Decide the alpha scope | Record which configuration wins, what failed and whether source verification is ready. Update the architecture decisions | O-05 |
-| O-07 | Test Iced with wgpu and tiny-skia | Build on all three desktop OS families. Test the same virtualized gallery and preview in both modes where available. Document unsupported configurations and manual gaps | Independent of O-01 to O-06 |
+| O-07 | Test Iced with wgpu and tiny-skia | Build on Windows x64 and Ubuntu x64. Test the same virtualized gallery and preview in both modes where available. Document unsupported configurations and manual gaps | Independent of O-01 to O-06 |
 
 ## Current implementation and remaining checks
 

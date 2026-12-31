@@ -6,6 +6,8 @@
 
 **Status — [Windows and Ubuntu desktop builds](docs/BUILDS.md) and Rust CLI.** Index local media, find exact copies, sample videos and [search images and scenes](docs/VISION.md) by text or reference image. Search [sound effects](docs/SOUND.md) by description or example, inspect a timeline and find OCR or speech with literal or multilingual queries. Connect an agent via the [read-only MCP server](docs/MCP.md).
 
+**macOS is untested.** We have not built or tested Origin on Apple Silicon or Intel Macs. Current [builds and tests](docs/COMPATIBILITY.md) cover Windows x64 and Ubuntu x64 only.
+
 ## Try the desktop
 
 Use the [internal build guide](docs/BUILDS.md) to package the native Iced app and the [desktop guide](docs/DESKTOP.md) to try its features. Add local folders, search by description, image or file name, locate a reference sound in one track and preview timed hits.

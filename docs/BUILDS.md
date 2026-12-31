@@ -1,6 +1,6 @@
 # Origin internal builds
 
-These unsigned development archives are for testing. The file name and BUILD.txt identify the Git revision. Verify the adjacent SHA-256 file before extracting into a new folder. On Linux use `sha256sum -c *.sha256`. On Windows compare `Get-FileHash .\Origin-*.zip` with the checksum file.
+These unsigned development archives are for Windows x64 and Ubuntu x64. macOS is untested and has no package. The file name and BUILD.txt identify the Git revision. Verify the adjacent SHA-256 file before extracting into a new folder. On Linux use `sha256sum -c *.sha256`. On Windows compare `Get-FileHash .\Origin-*.zip` with the checksum file.
 
 ## Running the app
 
