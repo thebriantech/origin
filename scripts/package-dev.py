@@ -1,4 +1,4 @@
-"""Make an internal x64 archive from a native release build. Never walk a user library."""
+"""Make an x64 archive from a native release build. Never walk a user library."""
 import argparse
 import hashlib
 import platform
@@ -6,8 +6,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
+
+from release_notices import notices
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = sys.platform == "win32"
@@ -27,6 +30,9 @@ def contents(build, pack):
         files = {"origin-desktop": build / "origin-desktop", "origin": build / "origin",
                  "Origin": ROOT / "scripts/origin-linux.sh"}
     files["SETUP.md"] = ROOT / "docs/BUILDS.md"
+    files["fetch_vision.py"] = ROOT / "scripts/fetch_vision.py"
+    for name in ("LICENSE", "NOTICE", "THIRD_PARTY.md"):
+        files[name] = ROOT / name
     if pack:
         runtime = ["ORT-LICENSE", "ORT-ThirdPartyNotices.txt"]
         if WINDOWS:
@@ -58,7 +64,8 @@ def main():
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     system = "windows" if WINDOWS else "linux"
     kind = "private" if args.private_pack else "core"
-    name = f"Origin-{system}-x64-{revision[:8]}-{kind}"
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    name = f"Origin-v{version}-{system}-x64-{revision[:8]}-{kind}"
     files = contents(args.build, args.private_pack)
     args.out.mkdir(parents=True, exist_ok=True)
     archive = args.out / (name + (".zip" if WINDOWS else ".tar.gz"))
@@ -67,8 +74,9 @@ def main():
         parser.error("Choose a fresh destination")
     with tempfile.TemporaryDirectory(dir=args.out) as work:
         stage = Path(work)
+        files.update(notices(stage))
         info = stage / "BUILD.txt"
-        info.write_text(f"Origin dev {revision}\n{system} x64 / {kind}\n", encoding="utf-8")
+        info.write_text(f"Origin {version}\nCommit {revision}\n{system} x64 / {kind}\n", encoding="utf-8")
         files["BUILD.txt"] = info
         # On Windows, renaming a ZIP out of a private temp directory keeps
         # the creator-only ACL. Create it next to its destination instead.

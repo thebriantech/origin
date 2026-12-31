@@ -1,6 +1,6 @@
-# Origin internal builds
+# Origin desktop builds
 
-These unsigned development archives are for Windows x64 and Ubuntu x64. macOS is untested and has no package. The file name and BUILD.txt identify the Git revision. Verify the adjacent SHA-256 file before extracting into a new folder. On Linux use `sha256sum -c *.sha256`. On Windows compare `Get-FileHash .\Origin-*.zip` with the checksum file.
+These unsigned alpha archives are for Windows x64 and Ubuntu 24.04 x64. macOS is untested and has no package. The file name and BUILD.txt identify the Git revision. Verify the adjacent SHA-256 file before extracting into a new folder. On Linux use `sha256sum -c *.sha256`. On Windows compare `Get-FileHash .\Origin-*.zip` with the checksum file.
 
 ## Running the app
 
@@ -8,9 +8,36 @@ These unsigned development archives are for Windows x64 and Ubuntu x64. macOS is
 - **Ubuntu 24.04 x64** — install `ffmpeg`, `libmpv2`, `libxkbcommon0` and a desktop session with a file portal. Extract with `tar -xzf` and run `./Origin`. The CLI is `./origin`. The launcher uses a local `libonnxruntime.so` when included. For the CLI set `ORT_DYLIB_PATH` to its absolute path.
 - Use an empty test catalog by setting `ORIGIN_DESKTOP_DB` to an absolute path in a writable folder. The app can read and write the normal user catalog if this variable is omitted.
 
-**Core** archives contain only Origin programs, the launcher on Linux, build metadata and this guide. No AI models, databases, user files or third-party runtime packages are uploaded. Install FFmpeg with ffprobe on PATH and libmpv ABI 2 for playback (on Windows place `libmpv-2.dll` beside Origin.exe). For AI search, configure ONNX Runtime with API 23 support and the corresponding model directories. The repository's docs/VISION.md, docs/SOUND.md and docs/DESKTOP.md cover model setup. The core build alone supports catalog and filename checks.
+**Core** archives include the desktop, CLI, Linux launcher where applicable, an optional model downloader, setup instructions, build metadata and license notices. No AI models, databases, user files or third-party runtime packages are uploaded. Install FFmpeg with ffprobe on PATH and libmpv ABI 2 for playback (on Windows place `libmpv-2.dll` beside Origin.exe). For AI search, configure ONNX Runtime with API 23 support and the corresponding model directories. The repository's docs/VISION.md, docs/SOUND.md and docs/DESKTOP.md cover model setup. The core build alone supports catalog and filename checks.
 
 **Private** archives include local SigLIP 2, CLAP and multilingual models with ONNX Runtime. Windows includes FFmpeg, ffprobe and libmpv and can include whisper.cpp. Linux uses the system media libraries. OCR and speech require their respective workers. Keep private archives local pending distribution and license review.
+
+## First visual search
+
+Install FFmpeg and ffprobe first. For visual indexing and search, run the following from the extracted core folder in a Python 3.12 virtual environment. The downloader fetches about 393 MiB from Hugging Face. It runs only when you invoke it. Keep the folder in a writable location.
+
+```sh
+python -m pip install onnxruntime==1.23.2
+python fetch_vision.py .
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:ORT_DYLIB_PATH = python -c "from pathlib import Path; import onnxruntime as o; print(Path(o.__file__).parent / 'capi' / 'onnxruntime.dll')"
+.\Origin.exe
+```
+
+**Ubuntu**
+
+```sh
+export ORT_DYLIB_PATH="$(python -c 'from pathlib import Path; import onnxruntime as o; print(next((Path(o.__file__).parent / "capi").glob("libonnxruntime.so.*")))')"
+./Origin
+```
+
+Keep these environment variables set when launching from a new terminal. Choose **Add folder** and start with a small folder containing photos or short clips. Wait for indexing, then use **Scenes** or **Use image**. Leave **Skip scene scan** off to find moments beyond the first frame. If a previous import stopped before visual indexing, refresh that source after installing the model. For the CLI, pass `--model-dir ./siglip2` for vision and `--model-dir ./clap` for sound.
+
+See the [desktop guide](https://github.com/thebriantech/origin/blob/v0.1.0-alpha.1/docs/DESKTOP.md) and [sound setup](https://github.com/thebriantech/origin/blob/v0.1.0-alpha.1/docs/SOUND.md) for optional features. The private model pack is kept off GitHub.
 
 ## Building from the repository root
 
