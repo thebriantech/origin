@@ -1,0 +1,101 @@
+name: Desktop checks
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Test and package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc -Vv
+      - name: Install Ubuntu desktop and media tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libmpv2 libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 xvfb xauth xdotool dbus-daemon imagemagick tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
+      - name: Install Windows media tools
+        if: runner.os == 'Windows'
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+            if ($LASTEXITCODE) { throw 'FFmpeg installation failed' }
+          }
+          Get-Command ffmpeg,ffprobe
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Exercise the real decoder with silent audio
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p origin-player -- --ignored
+      - name: Build production binaries
+        run: cargo build --release --locked -p origin-cli -p origin-desktop
+      - name: Package only the core binaries
+        run: python scripts/package-dev.py --out target/archives
+      - name: Test the unpacked Linux app
+        if: runner.os == 'Linux'
+        run: |
+          (cd target/archives && sha256sum -c *.sha256)
+          tar -xzf target/archives/*.tar.gz -C target
+          bash scripts/test-linux-desktop.sh target/Origin-*-core target/gui
+      - name: Verify Windows archive and launch the packaged CLI
+        if: runner.os == 'Windows'
+        run: |
+          $zip = Get-Item target/archives/*.zip
+          $hash = (Get-Content "$($zip.FullName).sha256").Split(' ')[0]
+          if ((Get-FileHash $zip).Hash -ne $hash) { throw "Unexpected checksum" }
+          Expand-Archive $zip.FullName -DestinationPath target
+          $dir = "target/$($zip.BaseName)"
+          if (!(Test-Path "$dir/Origin.exe")) { throw "Missing desktop app" }
+          & "$dir/origin-cli.exe" --version
+      - name: Check Windows rendering in a separate test build
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --locked -p origin-desktop --features ui-smoke
+          if ($LASTEXITCODE) { throw "Cannot build UI test" }
+          $env:ORIGIN_DESKTOP_DB = "$env:RUNNER_TEMP\gui.db"
+          $env:ORIGIN_SNAPSHOT = "$env:RUNNER_TEMP\gallery.png"
+          $app = Start-Process target/debug/origin-desktop.exe -WindowStyle Hidden -PassThru
+          if (!$app.WaitForExit(60000)) { throw "Desktop test timeout" }
+          if ($app.ExitCode -ne 0 -or (Get-Item $env:ORIGIN_SNAPSHOT).Length -lt 1024) { throw "Desktop rendering failed" }
+      - name: Retain checked core archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: origin-${{ runner.os }}-x64-${{ github.sha }}
+          path: target/archives/Origin-*-core.*
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
