@@ -1,9 +1,10 @@
 //! Single desktop scheduler per catalog. A separate database lets the UI
 //! persist pause/cancel even during the catalog's discovery transaction.
+use crate::lock::ExclusiveLock;
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
-    fs::{self, File},
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -28,7 +29,7 @@ pub struct Settings {
 
 pub struct Queue {
     db: Connection,
-    _lease: File,
+    _lease: ExclusiveLock,
 }
 
 impl Queue {
@@ -40,15 +41,7 @@ impl Queue {
         name.push(".jobs");
         let mut lock = name.clone();
         lock.push(".lock");
-        let lease = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(lock)?;
-        lease
-            .try_lock()
-            .context("Another window manages this queue")?;
+        let lease = ExclusiveLock::acquire(lock).context("Another window manages this queue")?;
         let db = Connection::open(Path::new(&name))?;
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS jobs(

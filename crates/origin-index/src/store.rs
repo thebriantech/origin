@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use walkdir::WalkDir;
 
-use crate::Progress;
+use crate::{Progress, lock::ExclusiveLock};
 
 fn text(path: &Path) -> Result<&str> {
     path.to_str().context("catalog paths must be valid UTF-8")
@@ -45,7 +45,7 @@ pub(crate) fn reader(path: &Path) -> Result<Connection> {
 
 pub(crate) struct Writer {
     pub db: Connection,
-    _lock: fs::File,
+    _lock: ExclusiveLock,
 }
 
 impl Writer {
@@ -62,14 +62,7 @@ impl Writer {
         }
         let mut lock_path = path.as_os_str().to_owned();
         lock_path.push(".lock");
-        let lock = fs::File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(lock_path)?;
-        lock.try_lock()
-            .context("cannot lock catalog for indexing")?;
+        let lock = ExclusiveLock::acquire(lock_path).context("cannot lock catalog for indexing")?;
         let mut db = Connection::open(path)?;
         if db.query_row("PRAGMA page_count", [], |row| row.get::<_, u64>(0))? == 0 {
             let tx = db.transaction()?;
