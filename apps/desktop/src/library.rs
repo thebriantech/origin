@@ -194,6 +194,10 @@ fn embed(
     report: &mut impl FnMut(Progress),
 ) -> Result<visual::Summary> {
     let dir = models()?;
+    // Filename, sound and word indexing are independent of the visual encoder.
+    if !dir.is_dir() && std::env::var_os("ORIGIN_MODEL_DIR").is_none() {
+        return Ok(visual::Summary::default());
+    }
     let result = visual::embed_until(
         db,
         MODEL,

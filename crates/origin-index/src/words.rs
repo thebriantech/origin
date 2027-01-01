@@ -116,7 +116,7 @@ fn transcribe(path: &Path, dir: &Path) -> Result<Vec<(u64, String)>> {
         "use absolute Whisper paths"
     );
     let wav = dir.join("track.wav");
-    let result = command("ffmpeg")
+    let result = origin_media::media_command("ffmpeg")
         .args([
             "-v",
             "error",

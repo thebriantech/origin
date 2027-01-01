@@ -46,9 +46,18 @@ fn cpu_budget_leaves_room_for_the_desktop() {
     assert_eq!(default_threads(24), 6);
 }
 
+// Optional desktop fallbacks. CLI and explicit custom paths retain their defaults.
+static DESKTOP: std::sync::OnceLock<(std::path::PathBuf, std::path::PathBuf)> =
+    std::sync::OnceLock::new();
+
+pub fn desktop_fallbacks(runtime: std::path::PathBuf, language: std::path::PathBuf) {
+    let _ = DESKTOP.set((runtime, language));
+}
+
 fn session(path: &Path, expected: &str) -> Result<Session> {
     verify(path, expected)?;
     let runtime = env::var_os("ORT_DYLIB_PATH")
+        .or_else(|| DESKTOP.get().map(|(file, _)| file.as_os_str().to_owned()))
         .context("set ORT_DYLIB_PATH to the ONNX Runtime 1.23 CPU library")?;
     let runtime = Path::new(&runtime);
     ensure!(

@@ -84,9 +84,24 @@ fn millis(seconds: Option<String>) -> Option<i64> {
     value.is_finite().then(|| (value * 1000.0).round() as i64)
 }
 
+static TOOL_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Configure an optional private tool directory without mutating PATH at runtime.
+pub fn set_tool_dir(dir: std::path::PathBuf) {
+    let _ = TOOL_DIR.set(dir);
+}
+
 // A GUI parent has no console. Prevent a new terminal flashing on each probe or decode.
-fn media_command(tool: &str) -> Command {
-    let command = Command::new(tool);
+pub fn media_command(tool: &str) -> Command {
+    let local = TOOL_DIR
+        .get()
+        .map(|dir| dir.join(format!("{tool}{}", std::env::consts::EXE_SUFFIX)))
+        .filter(|file| file.is_file());
+    let command = Command::new(
+        local
+            .as_deref()
+            .unwrap_or_else(|| std::path::Path::new(tool)),
+    );
     #[cfg(windows)]
     let command = {
         use std::os::windows::process::CommandExt;

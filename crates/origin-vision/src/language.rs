@@ -11,7 +11,13 @@ pub fn directory() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("ORIGIN_LANGUAGE_DIR") {
         return Ok(p.into());
     }
-    Ok(std::env::current_exe()?.with_file_name("multilingual"))
+    let local = std::env::current_exe()?.with_file_name("multilingual");
+    if !local.is_dir()
+        && let Some((_, managed)) = super::DESKTOP.get()
+    {
+        return Ok(managed.clone());
+    }
+    Ok(local)
 }
 
 pub struct Encoder {
