@@ -6,6 +6,16 @@ The native Rust desktop uses Iced with tiny-skia and CPU inference. The MVP is a
 
 Use the sun or moon beside Origin or in the inspector to switch between dark and light. The app starts in dark mode and saves the choice in `Origin/appearance.txt` under the user's configuration folder. This setting applies across catalogs. Missing or unreadable preferences fall back to dark. UI smoke builds accept `ORIGIN_TEST_THEME=light` or `dark` to preview a theme without changing the saved choice.
 
+## Using Origin without models
+
+Browse your library and choose **File name** (Ctrl+2) to search paths. **Words** also finds literal text that has already been indexed. Neither needs a model download.
+
+Hover over a yellow **ⓘ** for an explanation, then click it to open the relevant setup screen. Trying an unavailable search also opens setup. Press Escape to return to your results. Downloads start only when you choose to install. See [download sizes and system prompts](BUILDS.md).
+
+- **Scenes**, **Use image** and clipboard search use SigLIP 2. **Sound AI** and **Video sound** use CLAP. **Find sound** compares a reference directly with one recording using media tools.
+- **Words** groups three independent options. OCR reads visible text, Whisper transcribes speech and the multilingual model ranks existing text by meaning. Enable OCR or speech for imports and refresh previously indexed folders. You can leave the other options off.
+- **Add folder** checks for FFmpeg and ffprobe. For audio and video, click the filename to inspect a result even if the player is missing. Choose playback setup to add libmpv.
+
 ## Try a local folder
 
 1. Launch `Origin.exe` in the test folder. Use **Add folder** to index a small folder of images, videos or sound effects. The optional **Load demo** button indexes the adjacent Demo folder on request.
@@ -52,7 +62,7 @@ Pick Videos, Images or Audio, then combine filters in **File name**. For example
 
 Preferences persist per local catalog and take effect when the next job starts. **Skip scene scan** indexes video posters without a full decode. **Video sound** also indexes ten-second soundtrack windows with the CLAP pack. **Rescan every 5 min** rechecks online sources while idle. It is opt-in and uses polling. Folder identity checks protect missing or replaced drives. Only OS-mounted folders are supported.
 
-**Read text (OCR)** indexes photos and sampled video frames. Windows uses the installed profile OCR languages. Other platforms need Tesseract in PATH with `ORIGIN_OCR_LANG` such as `eng+vie`. **Transcribe speech** uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a multilingual model. Put the executable, libraries and `ggml-tiny.bin` under `whisper` next to the app or set absolute paths in `ORIGIN_WHISPER` and `ORIGIN_WHISPER_MODEL`. Temporary mono audio and transcripts are removed after each file. These workers stop between files or OCR frames. Their results are stored in the private local catalog. Use **Words** for case-insensitive literal search, with optional double quotes. Prefix a query with `~` to rank OCR and speech lines across languages, e.g. `~một chiếc xe qua cầu`. Semantic scores are similarities. The result keeps its original text. The same syntax works in CLI `search-words` and MCP `search_words`.
+**Read text (OCR)** indexes photos and sampled video frames. Windows uses the installed profile OCR languages. Other platforms need Tesseract in PATH with `ORIGIN_OCR_LANG` such as `eng+vie`. **Transcribe speech** uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a multilingual model. For a manual installation, put the executable, libraries and `ggml-tiny.bin` under `whisper` next to the app or set absolute paths in `ORIGIN_WHISPER` and `ORIGIN_WHISPER_MODEL`. Temporary mono audio and transcripts are removed after each file. These workers stop between files or OCR frames. Their results are stored in the private local catalog. Use **Words** for case-insensitive literal search, with optional double quotes. Prefix a query with `~` to rank OCR and speech lines across languages, e.g. `~một chiếc xe qua cầu`. Semantic scores are similarities. The result keeps its original text. The same syntax works in CLI `search-words` and MCP `search_words`.
 
 The optional [multilingual pack](https://huggingface.co/sentence-transformers/clip-ViT-B-32-multilingual-v1/tree/58edf8cada9e398793dca955574a48cbb7f18be2) uses `tokenizer.json`, `2_Dense/model.safetensors` and `onnx/model_quint8_avx2.onnx` from that revision. Set `ORIGIN_LANGUAGE_DIR` to the pack directory or put it in `multilingual` beside the executable. Refresh with OCR or speech enabled after adding the pack. Origin saves one independent vector per recognized line, truncated to 128 tokens. Literal matching retains the full text. Run `cargo test --locked -p origin-vision english_vietnamese_retrieval -- --ignored` with the pack and runtime configured for a small paired-language check.
 

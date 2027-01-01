@@ -4,7 +4,7 @@ These unsigned alpha archives are for Windows x64 and Ubuntu 24.04 x64. macOS is
 
 ## AI setup in development builds
 
-The published alpha.1 uses [manual setup](https://github.com/thebriantech/origin/blob/v0.1.0-alpha.1/docs/BUILDS.md). In newer desktop builds choose **AI models** in the sidebar or **Set up AI** in an empty library. Select **Install all** or choose an individual feature. No Python, terminal or administrator account is needed for the model installer on a system with curl and tar available.
+The published alpha.1 uses [manual setup](https://github.com/thebriantech/origin/blob/v0.1.0-alpha.1/docs/BUILDS.md). In newer desktop builds choose **AI models** in the sidebar or **Set up AI** in an empty library. Choose **Install 3 models** for the three search models or click the yellow **ⓘ** beside a feature to install only what it needs. No Python, terminal or administrator account is needed for the model installer on a system with curl and tar available.
 
 | Feature | Approximate download | What it enables |
 | --- | ---: | --- |
@@ -16,15 +16,24 @@ Origin downloads the selected files from Hugging Face and missing ONNX Runtime a
 
 Choose **Add folder** for a new library or **Refresh folders** to queue online sources again. Origin leaves originals and existing catalog entries in place. **Check & repair** reuses valid files and replaces damaged files. **Update** appears when a later build specifies a new model revision. **Remove** asks for confirmation and only removes packs managed by Origin. Shared tools and existing vectors remain. Manually installed packs beside the app or selected by environment variables take precedence and are verified in place.
 
-The default download folder is `%LOCALAPPDATA%\Origin\packs` on Windows and `$XDG_DATA_HOME/Origin/packs` (normally `~/.local/share/Origin/packs`) on Linux. Use an absolute `ORIGIN_PACKS_DIR` to override it. Reserve this folder for Origin. The CLI requires explicit model and runtime paths. Playback with libmpv, OCR and speech transcription still use their separate components.
+The default download folder is `%LOCALAPPDATA%\Origin\packs` on Windows and `$XDG_DATA_HOME/Origin/packs` (normally `~/.local/share/Origin/packs`) on Linux. Use an absolute `ORIGIN_PACKS_DIR` to override it. Reserve this folder for Origin. The CLI requires explicit model and runtime paths. The three-model button excludes playback, OCR and transcription.
+
+### Optional tools
+
+- **Media processing** installs FFmpeg and ffprobe independently. You can import media and use **Find sound** without downloading any AI models.
+- **Audio & video playback** downloads libmpv on Windows (about 32 MiB). Ubuntu uses the system package `libmpv2`.
+- **On-screen text** uses Windows OCR when available. If no supported language is installed, **Language settings** opens Windows Settings. Install the OCR language data there, then reopen setup. Ubuntu offers Tesseract and English data. Install additional language data separately if needed.
+- **Speech to text** downloads whisper.cpp and multilingual Whisper tiny (about 85 MiB), plus any missing media tools.
+- On Ubuntu, **Install via Ubuntu** for playback or OCR requests system authorization through PolicyKit and runs APT. You can decline and continue browsing. Windows playback and Whisper use the user download folder. See [component sources](../THIRD_PARTY.md).
+- For OCR and speech, choose **Enable for imports** and **Refresh folders** to include existing files. Files are only processed locally.
 
 ## Running the app
 
 - **Windows x64** — extract the ZIP and run `Origin.exe`. The CLI is `origin-cli.exe`.
-- **Ubuntu 24.04 x64** — install `ffmpeg`, `libmpv2`, `libxkbcommon0` and a desktop session with a file portal. Extract with `tar -xzf` and run `./Origin`. The CLI is `./origin`. The launcher uses a local `libonnxruntime.so` when included. For the CLI set `ORT_DYLIB_PATH` to its absolute path.
+- **Ubuntu 24.04 x64** — use a desktop session with a file portal and `libxkbcommon0`. Set up media processing and playback in the app or install `ffmpeg` and `libmpv2` separately. Extract with `tar -xzf` and run `./Origin`. The CLI is `./origin`. The launcher uses a local `libonnxruntime.so` when included. For the CLI set `ORT_DYLIB_PATH` to its absolute path.
 - Use an empty test catalog by setting `ORIGIN_DESKTOP_DB` to an absolute path in a writable folder. The app can read and write the normal user catalog if this variable is omitted.
 
-**Core** archives include the desktop, CLI, Linux launcher where applicable, an optional model downloader, setup instructions, build metadata and license notices. No AI models, databases, user files or third-party runtime packages are uploaded. Install FFmpeg with ffprobe on PATH and libmpv ABI 2 for playback (on Windows place `libmpv-2.dll` beside Origin.exe). AI models can be installed inside the desktop. For manual configuration, use ONNX Runtime with API 23 support and the corresponding model directories. The repository's docs/VISION.md, docs/SOUND.md and docs/DESKTOP.md cover model setup. The core build alone supports catalog and filename checks.
+**Core** archives include the desktop, CLI, Linux launcher where applicable, an optional model downloader, setup instructions, build metadata and license notices. No AI models, databases, user files or third-party runtime packages are uploaded. The desktop can set up media processing, playback and AI models. For manual installation, put FFmpeg and ffprobe on PATH and supply libmpv ABI 2 for playback (on Windows place `libmpv-2.dll` beside Origin.exe). For manual configuration, use ONNX Runtime with API 23 support and the corresponding model directories. The repository's docs/VISION.md, docs/SOUND.md and docs/DESKTOP.md cover model setup. The core build alone supports catalog and filename checks.
 
 **Private** archives include local SigLIP 2, CLAP and multilingual models with ONNX Runtime. Windows includes FFmpeg, ffprobe and libmpv and can include whisper.cpp. Linux uses the system media libraries. OCR and speech require their respective workers. Keep private archives local pending distribution and license review.
 
