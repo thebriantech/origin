@@ -3,13 +3,17 @@ use gallery::bold;
 use iced::widget::column;
 use icons::Icon;
 use origin_index::Stop;
-use packs::{PACKS, Pack};
+use packs::{
+    PACKS, Pack,
+    components::{TOOLS, Tool},
+};
 
 #[derive(Debug, Clone)]
 pub enum Action {
     Open,
     Close,
     Install(Option<Pack>),
+    AddTool(Tool),
     Remove(Pack),
     Confirm(Pack),
     Cancel,
@@ -28,6 +32,20 @@ pub struct Manager {
     percent: u8,
     failed: bool,
     installed: bool,
+    installing: Option<Tool>,
+    tools: Tools,
+}
+
+struct Tools([bool; 4]);
+impl Default for Tools {
+    fn default() -> Self {
+        Self(TOOLS.map(Tool::ready))
+    }
+}
+impl Manager {
+    pub fn available(&self, t: Tool) -> bool {
+        self.tools.0[t as usize]
+    }
 }
 
 impl Drop for Manager {
@@ -46,6 +64,7 @@ impl App {
             Open => {
                 self.hover.reset();
                 m.open = true;
+                m.tools = Tools::default();
                 m.confirm = None;
             }
             Close => {
@@ -65,6 +84,8 @@ impl App {
                 m.percent = n;
             }
             Finished(result) => {
+                m.tools = Tools::default();
+                let component = m.installing.take();
                 let cancelled = m.stop.take().is_some_and(|s| s.check().is_err());
                 m.failed = result.is_err() && !cancelled;
                 m.status = match result {
@@ -72,6 +93,9 @@ impl App {
                         "Download cancelled. Completed packs are still available.".into()
                     }
                     Err(err) => err,
+                    Ok(()) if component==Some(Tool::Ocr) && cfg!(windows) && !m.available(Tool::Ocr) =>
+                        "In Windows, add a supported language and install its OCR data. Reopen this screen to check again.".into(),
+                    Ok(()) if component==Some(Tool::Playback) => "Playback ready. Return to your media to start playing.".into(),
                     Ok(()) if m.removing => {
                         "Model removed. Your catalog and media are unchanged.".into()
                     }
@@ -100,8 +124,16 @@ impl App {
                 );
             }
             Remove(pack) => m.confirm = Some(pack),
-            Install(_) | Confirm(_) => {
+            Install(_) | Confirm(_) | AddTool(_) => {
+                let tool = if let AddTool(t) = action {
+                    Some(t)
+                } else {
+                    None
+                };
+                m.installing = tool;
+                m.installed = false;
                 let (list, remove) = match action {
+                    AddTool(_) => (vec![], false),
                     Install(Some(p)) => (vec![p], false),
                     Install(None) => (PACKS.to_vec(), false),
                     Confirm(p) if m.confirm == Some(p) => (vec![p], true),
@@ -122,13 +154,17 @@ impl App {
                 let (mut tx, rx) = iced_futures::futures::channel::mpsc::channel(4);
                 std::thread::spawn(move || {
                     use iced_futures::futures::{SinkExt, executor::block_on};
-                    let result = packs::run(&list, remove, &stop, &mut |label, n| {
+                    let mut report = |label, n| {
                         if let Err(e) = tx.try_send(Msg::Models(Progress(label, n)))
                             && e.is_disconnected()
                         {
                             stop.request()
                         }
-                    })
+                    };
+                    let result = match tool {
+                        Some(t) => t.install(&stop, &mut report),
+                        None => packs::run(&list, remove, &stop, &mut report),
+                    }
                     .map_err(|e| format!("{e:#}"));
                     let _ = block_on(tx.send(Msg::Models(Finished(result))));
                 });
@@ -189,7 +225,11 @@ impl App {
                 .spacing(5)
                 .width(Fill),
                 command(
-                    if all { "Check all" } else { "Install all" },
+                    if all {
+                        "Check models"
+                    } else {
+                        "Install 3 models"
+                    },
                     Install(None),
                     true,
                     !locked
@@ -215,7 +255,9 @@ impl App {
             .align_y(Alignment::Center)
             .spacing(8);
             if active {
-                status = status.push(command("Cancel", Cancel, false, true));
+                if !m.installing.is_some_and(Tool::system_dialog) {
+                    status = status.push(command("Cancel", Cancel, false, true));
+                }
             } else if m.installed && !m.failed && !m.removing {
                 if self.page.roots.is_empty() {
                     status = status.push(self.action("Add folder", Msg::Pick, true))
@@ -300,7 +342,32 @@ impl App {
             }
             content = content.push(container(line).padding(18).style(move |_| skin(p.panel)));
         }
-        content=content.push(text("Installing a model never changes your originals. OCR and speech transcription use separate tools.").size(13).color(p.dim));
+        content = content.push(text("Playback & indexing").size(20).font(bold()));
+        for tool in TOOLS {
+            let present = m.available(tool);
+            let label = if present {
+                "Ready"
+            } else if cfg!(windows) && tool == Tool::Ocr {
+                "Language settings"
+            } else if tool.system_dialog() {
+                "Install via Ubuntu"
+            } else {
+                "Install"
+            };
+            let line = row![
+                column![
+                    text(tool.title()).font(bold()).size(16),
+                    text(tool.detail()).size(14).color(p.dim)
+                ]
+                .spacing(5)
+                .width(Fill),
+                command(label, AddTool(tool), !present, !present && !locked)
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center);
+            content = content.push(container(line).padding(16).style(move |_| skin(p.panel)));
+        }
+        content=content.push(text("Enable OCR or transcription in Import options, then refresh the folders you want to search.").size(13).color(p.dim));
         container(scrollable(
             container(content).center_x(Fill).padding([26, 32]),
         ))

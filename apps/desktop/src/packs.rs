@@ -1,4 +1,5 @@
 //! Desktop-only downloads, separate from user catalogs and custom model directories.
+pub mod components;
 use anyhow::{Context, Result, bail, ensure};
 use origin_index::Stop;
 use sha2::{Digest, Sha256};
@@ -174,6 +175,9 @@ pub fn configure() {
             dir.join("multilingual"),
         );
         origin_media::set_tool_dir(dir.join("media"));
+        origin_index::words::set_speech_fallback(dir.join("whisper"));
+        #[cfg(windows)]
+        origin_player::set_library_fallback(dir.join("player/libmpv-2.dll"));
     }
 }
 
@@ -502,7 +506,7 @@ pub fn managed(pack: Pack) -> bool {
     pack.external().is_none() && pack.path().is_ok_and(|p| owned(&p))
 }
 
-pub fn run(packs: &[Pack], remove: bool, stop: &Stop, report: &mut Report<'_>) -> Result<()> {
+fn installation() -> Result<(PathBuf, fs::File)> {
     ensure!(
         cfg!(all(
             target_arch = "x86_64",
@@ -519,6 +523,11 @@ pub fn run(packs: &[Pack], remove: bool, stop: &Stop, report: &mut Report<'_>) -
         .write(true)
         .open(dir.join("install.lock"))?;
     lock.try_lock().context("Another installation is running")?;
+    Ok((dir, lock))
+}
+
+pub fn run(packs: &[Pack], remove: bool, stop: &Stop, report: &mut Report<'_>) -> Result<()> {
+    let (dir, _lock) = installation()?;
     if !remove {
         install_runtime(&dir, stop, report)?;
         install_tools(&dir, stop, report)?;
