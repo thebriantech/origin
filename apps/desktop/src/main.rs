@@ -7,6 +7,8 @@ mod icons;
 mod imports;
 use gallery::Mode;
 mod library;
+mod manager;
+mod packs;
 mod skim;
 mod viewer;
 use imports::{Control, Imports};
@@ -24,6 +26,7 @@ use std::path::PathBuf;
 
 const BRAND: &[u8] = include_bytes!("../../../assets/brand/origin.png");
 fn main() -> iced::Result {
+    packs::configure();
     #[cfg(windows)]
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
@@ -56,7 +59,12 @@ fn main() -> iced::Result {
     let application = application.subscription(|_app| {
         let mut events = vec![window::resize_events().map(|(_, size)| Msg::Width(size.width))];
         events.extend(_app.hover.subscription(&_app.page));
-        if _app.viewer.is_some() {
+        if _app.manager.open {
+            events.push(iced::keyboard::on_key_press(|key, _| {
+                (key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape))
+                    .then_some(Msg::Models(manager::Action::Close))
+            }));
+        } else if _app.viewer.is_some() {
             events.push(iced::keyboard::on_key_press(viewer::shortcut));
         } else {
             events.push(iced::event::listen_with(|event, _, _| {
@@ -119,6 +127,7 @@ fn main() -> iced::Result {
         .theme(|app| app.appearance.theme())
         .run_with(move || {
             let mut app = App {
+                manager: Default::default(),
                 hover: Default::default(),
                 appearance: Appearance::load(),
                 query: String::new(),
@@ -196,6 +205,7 @@ fn main() -> iced::Result {
 
 #[derive(Debug, Clone)]
 enum Msg {
+    Models(manager::Action),
     EnterTile(usize),
     LeaveTile(usize),
     Skim(usize, f32),
@@ -251,6 +261,7 @@ enum Msg {
 }
 
 struct App {
+    manager: manager::Manager,
     hover: skim::Hover,
     appearance: Appearance,
     mode: Mode,
@@ -378,6 +389,7 @@ impl App {
                 }
                 return iced::exit();
             }
+            Msg::Models(action) => return self.manage(action),
             Msg::EnterTile(slot) if !self.busy && self.viewer.is_none() => self.hover.enter(slot),
             Msg::EnterTile(_) => {}
             Msg::LeaveTile(slot) => self.hover.leave(slot),
@@ -424,7 +436,11 @@ impl App {
             }
             Msg::Options => self.imports.expanded = !self.imports.expanded,
             Msg::Rescan => {
-                if self.imports.settings.monitor && !self.busy && self.imports.entries.is_empty() {
+                if self.manager.stop.is_none()
+                    && self.imports.settings.monitor
+                    && !self.busy
+                    && self.imports.entries.is_empty()
+                {
                     return Task::batch(
                         self.page
                             .roots
@@ -475,6 +491,9 @@ impl App {
                 }
                 #[cfg(feature = "ui-smoke")]
                 if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
+                    if std::env::var_os("ORIGIN_TEST_MODELS").is_some() {
+                        self.manager.open = true;
+                    }
                     if std::env::var_os("ORIGIN_TEST_HOVER").is_some() {
                         self.hover.enter(0);
                         return Task::none();
@@ -644,6 +663,7 @@ impl App {
                 return self.start(Job::Browse(self.page.filter.clone().unwrap_or_default(), n));
             }
             Msg::Pick => {
+                self.manager.open = false;
                 self.busy = true;
                 return Task::perform(async { rfd::FileDialog::new().pick_folder() }, |p| {
                     p.map_or(Msg::Cancel, Msg::Add)
@@ -663,6 +683,9 @@ impl App {
     }
 
     fn view(&self) -> Element<'_, Msg> {
+        if self.manager.open {
+            return self.model_view();
+        }
         if let Some(v) = &self.viewer {
             return v.view(self);
         }
@@ -674,7 +697,9 @@ impl App {
         if self.page.cards.is_empty() {
             let mut actions = Row::new().spacing(12);
             let (lead, tip) = if let Some(error) = &self.page.error {
-                actions = actions.push(self.action("All media", Msg::All, false));
+                actions = actions
+                    .push(self.action("All media", Msg::All, false))
+                    .push(self.action("AI models", Msg::Models(manager::Action::Open), true));
                 ("Request failed", error.as_str())
             } else if self.busy {
                 ("Working…", self.message.as_str())
@@ -690,6 +715,13 @@ impl App {
                 )
             } else if self.page.roots.is_empty() {
                 actions = actions.push(self.action("Add folder", Msg::Pick, true));
+                if !packs::Pack::Vision.ready() || !packs::Pack::Sound.ready() {
+                    actions = actions.push(self.action(
+                        "Set up AI",
+                        Msg::Models(manager::Action::Open),
+                        false,
+                    ));
+                }
                 if let Some(path) = &self.demo {
                     actions = actions.push(self.action("Load demo", Msg::Add(path.clone()), false));
                 }
@@ -779,6 +811,7 @@ mod tests {
             Job::Visual(Visual::Text("cat".into())),
         ] {
             let mut app = App {
+                manager: Default::default(),
                 hover: Default::default(),
                 appearance: Appearance::Dark,
                 query: "cat".into(),

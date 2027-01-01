@@ -2936,6 +2936,7 @@ dependencies = [
  "origin-player",
  "origin-vision",
  "rfd",
+ "sha2",
  "tempfile",
  "tiny-skia",
  "windows-sys 0.61.2",

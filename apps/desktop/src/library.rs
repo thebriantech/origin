@@ -114,13 +114,7 @@ impl Page {
 }
 
 fn clap_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("ORIGIN_CLAP_DIR") {
-        return Ok(dir.into());
-    }
-    Ok(std::env::current_exe()?
-        .parent()
-        .context("Missing app folder")?
-        .join("clap"))
+    crate::packs::Pack::Sound.path()
 }
 
 pub(crate) fn waveform(wave: &[u8]) -> Option<Handle> {
@@ -141,13 +135,7 @@ pub(crate) fn waveform(wave: &[u8]) -> Option<Handle> {
 }
 
 fn models() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("ORIGIN_MODEL_DIR") {
-        return Ok(path.into());
-    }
-    Ok(std::env::current_exe()?
-        .parent()
-        .context("Missing app folder")?
-        .join("siglip2"))
+    crate::packs::Pack::Vision.path()
 }
 
 #[derive(Debug, Clone)]

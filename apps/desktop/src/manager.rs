@@ -1,0 +1,312 @@
+use super::*;
+use gallery::bold;
+use iced::widget::column;
+use icons::Icon;
+use origin_index::Stop;
+use packs::{PACKS, Pack};
+
+#[derive(Debug, Clone)]
+pub enum Action {
+    Open,
+    Close,
+    Install(Option<Pack>),
+    Remove(Pack),
+    Confirm(Pack),
+    Cancel,
+    Progress(String, u8),
+    Finished(Result<(), String>),
+    Refresh,
+}
+
+#[derive(Default)]
+pub struct Manager {
+    pub open: bool,
+    pub stop: Option<Stop>,
+    confirm: Option<Pack>,
+    removing: bool,
+    status: String,
+    percent: u8,
+    failed: bool,
+    installed: bool,
+}
+
+impl Drop for Manager {
+    fn drop(&mut self) {
+        if let Some(s) = &self.stop {
+            s.request()
+        }
+    }
+}
+
+impl App {
+    pub fn manage(&mut self, action: Action) -> Task<Msg> {
+        use Action::*;
+        let m = &mut self.manager;
+        match action {
+            Open => {
+                self.hover.reset();
+                m.open = true;
+                m.confirm = None;
+            }
+            Close => {
+                m.open = false;
+                m.confirm = None;
+            }
+            Cancel => {
+                if let Some(stop) = &m.stop {
+                    stop.request();
+                    m.status = "Stopping download…".into()
+                } else {
+                    m.confirm = None
+                }
+            }
+            Progress(label, n) => {
+                m.status = label;
+                m.percent = n;
+            }
+            Finished(result) => {
+                let cancelled = m.stop.take().is_some_and(|s| s.check().is_err());
+                m.failed = result.is_err() && !cancelled;
+                m.status = match result {
+                    Err(_) if cancelled => {
+                        "Download cancelled. Completed packs are still available.".into()
+                    }
+                    Err(err) => err,
+                    Ok(()) if m.removing => {
+                        "Model removed. Your catalog and media are unchanged.".into()
+                    }
+                    Ok(()) => {
+                        m.installed = true;
+                        if self.page.roots.is_empty() {
+                            "Ready to search. Add a folder to index your media.".into()
+                        } else {
+                            "Setup complete. Refresh existing folders to index them with the new models.".into()
+                        }
+                    }
+                }
+            }
+            _ if m.stop.is_some() || self.busy || self.imports.progress.is_some() => {}
+            Refresh => {
+                m.open = false;
+                m.installed = false;
+                m.status.clear();
+                let roots = self.page.roots.clone();
+                return Task::batch(
+                    roots
+                        .into_iter()
+                        .filter(|(_, status)| status.ends_with("online"))
+                        .map(|(path, _)| self.imports.update(Control::Add(path)))
+                        .collect::<Vec<_>>(),
+                );
+            }
+            Remove(pack) => m.confirm = Some(pack),
+            Install(_) | Confirm(_) => {
+                let (list, remove) = match action {
+                    Install(Some(p)) => (vec![p], false),
+                    Install(None) => (PACKS.to_vec(), false),
+                    Confirm(p) if m.confirm == Some(p) => (vec![p], true),
+                    _ => return Task::none(),
+                };
+                let stop = Stop::default();
+                m.stop = Some(stop.clone());
+                m.status = if remove {
+                    "Removing model…"
+                } else {
+                    "Checking local files…"
+                }
+                .into();
+                m.percent = 0;
+                m.removing = remove;
+                m.failed = false;
+                m.confirm = None;
+                let (mut tx, rx) = iced_futures::futures::channel::mpsc::channel(4);
+                std::thread::spawn(move || {
+                    use iced_futures::futures::{SinkExt, executor::block_on};
+                    let result = packs::run(&list, remove, &stop, &mut |label, n| {
+                        if let Err(e) = tx.try_send(Msg::Models(Progress(label, n)))
+                            && e.is_disconnected()
+                        {
+                            stop.request()
+                        }
+                    })
+                    .map_err(|e| format!("{e:#}"));
+                    let _ = block_on(tx.send(Msg::Models(Finished(result))));
+                });
+                return Task::run(rx, |m| m);
+            }
+        }
+        Task::none()
+    }
+
+    pub fn model_view(&self) -> Element<'_, Msg> {
+        use Action::*;
+        let p = self.appearance.palette();
+        let m = &self.manager;
+        let active = m.stop.is_some();
+        let locked = active || self.imports.progress.is_some() || self.busy;
+        let command = |label: &str, action: Action, primary: bool, enabled: bool| {
+            button(text(label.to_string()).size(14).font(bold()))
+                .padding([10, 16])
+                .on_press_maybe(enabled.then_some(Msg::Models(action)))
+                .style(move |_, s| style(p, primary, s))
+        };
+        let ready = PACKS.iter().filter(|pack| pack.ready()).count();
+        let (runtime, tools) = packs::dependencies();
+        let all = ready == 3 && runtime && tools;
+        let mut content = column![
+            row![image(self.logo.clone()).width(32).height(32),text("AI models").size(27).font(bold()),horizontal_space(),
+                self.theme_switch(),command("Back to library",Close,false,true)].spacing(12).align_y(Alignment::Center),
+            text("Search runs on this computer. Downloads contact GitHub and Hugging Face. Your media stays here.").color(p.dim).size(14),
+        ].spacing(15).max_width(880);
+        let mut extras = Vec::new();
+        if !runtime {
+            extras.push(if cfg!(windows) {
+                "ONNX Runtime (75 MiB)"
+            } else {
+                "ONNX Runtime (8 MiB)"
+            })
+        }
+        if !tools {
+            extras.push(if cfg!(windows) {
+                "FFmpeg (114 MiB)"
+            } else {
+                "FFmpeg (153 MiB)"
+            })
+        }
+        let note = if extras.is_empty() {
+            "ONNX Runtime and FFmpeg detected".into()
+        } else {
+            format!("Included with setup   ·   {}", extras.join(" and "))
+        };
+        let mut summary = column![
+            row![
+                column![
+                    text(format!("{ready} of 3 models installed"))
+                        .font(bold())
+                        .size(18),
+                    text(note).size(13).color(p.dim)
+                ]
+                .spacing(5)
+                .width(Fill),
+                command(
+                    if all { "Check all" } else { "Install all" },
+                    Install(None),
+                    true,
+                    !locked
+                )
+            ]
+            .align_y(Alignment::Center)
+            .spacing(14)
+        ]
+        .spacing(10);
+        if active {
+            summary =
+                summary.push(iced::widget::progress_bar(0.0..=100.0, m.percent as f32).height(5));
+        }
+        if self.imports.progress.is_some() {
+            summary = summary
+                .push(text("Setup will be available when the current import finishes.").size(14));
+        } else if !m.status.is_empty() {
+            let mut status = row![text(&m.status).size(14).width(Fill).color(if m.failed {
+                p.ink
+            } else {
+                p.dim
+            })]
+            .align_y(Alignment::Center)
+            .spacing(8);
+            if active {
+                status = status.push(command("Cancel", Cancel, false, true));
+            } else if m.installed && !m.failed && !m.removing {
+                if self.page.roots.is_empty() {
+                    status = status.push(self.action("Add folder", Msg::Pick, true))
+                } else if self.page.roots.iter().any(|(_, s)| s.ends_with("online")) {
+                    status = status.push(command("Refresh folders", Refresh, true, !locked))
+                }
+            }
+            summary = summary.push(status);
+        }
+        content = content.push(
+            container(summary)
+                .padding(18)
+                .style(move |_| skin(p.selected)),
+        );
+        for pack in PACKS {
+            let (icon, name, description) = match pack {
+                Pack::Vision => (
+                    Icon::Photo,
+                    "SigLIP 2",
+                    "Find a photo or scene from a description or screenshot.",
+                ),
+                Pack::Sound => (
+                    Icon::Audio,
+                    "CLAP",
+                    "Search by sound sample or describe an effect.",
+                ),
+                Pack::Language => (
+                    Icon::Words,
+                    "Multilingual CLIP",
+                    "Match existing captions and transcripts across languages.",
+                ),
+            };
+            let external = pack.external().is_some();
+            let installed = pack.ready();
+            let label = if pack.outdated() {
+                "Update"
+            } else if external && !installed {
+                "Verify"
+            } else if !installed {
+                "Install"
+            } else if !runtime || !tools {
+                "Set up"
+            } else if external {
+                "Verify"
+            } else {
+                "Check & repair"
+            };
+            let state = if pack.outdated() {
+                "Update available"
+            } else if external {
+                "External"
+            } else if installed {
+                "Installed"
+            } else {
+                "Available"
+            };
+            let mut line = row![
+                container(icon.draw(24, true, p.light))
+                    .padding(12)
+                    .style(move |_| skin(p.selected)),
+                column![
+                    text(pack.title()).font(bold()).size(17),
+                    text(description).size(14).color(p.dim),
+                    text(format!("{name}   ·   {} MiB   ·   {state}", pack.mib()))
+                        .size(13)
+                        .color(if installed { p.accent } else { p.dim })
+                ]
+                .spacing(5)
+                .width(Fill)
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center);
+            if m.confirm == Some(pack) {
+                line = line
+                    .push(command("Keep", Cancel, false, true))
+                    .push(command("Confirm removal", Confirm(pack), true, !locked))
+            } else {
+                if packs::managed(pack) {
+                    line = line.push(command("Remove", Remove(pack), false, !locked));
+                }
+                line = line.push(command(label, Install(Some(pack)), !installed, !locked));
+            }
+            content = content.push(container(line).padding(18).style(move |_| skin(p.panel)));
+        }
+        content=content.push(text("Installing a model never changes your originals. OCR and speech transcription use separate tools.").size(13).color(p.dim));
+        container(scrollable(
+            container(content).center_x(Fill).padding([26, 32]),
+        ))
+        .width(Fill)
+        .height(Fill)
+        .style(move |_| skin(p.bg))
+        .into()
+    }
+}

@@ -207,6 +207,15 @@ impl App {
                     .padding([0, 10]),
                 scrollable(container(folders).padding([0, 9]).width(Fill)).height(Fill),
                 column![
+                    link(
+                        Icon::Scene,
+                        if self.manager.stop.is_some() {
+                            "Installing AI…"
+                        } else {
+                            "AI models"
+                        },
+                        Msg::Models(manager::Action::Open)
+                    ),
                     link(Icon::Locate, "Find sound", Msg::PickSound),
                     link(Icon::Options, options, Msg::Options)
                 ]

@@ -10,14 +10,14 @@ ui-smoke = []
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.5"
-tempfile = "3"
 windows-sys = { version = "0.61.2", features = ["Win32_System_Com", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 iced = { version = "0.13.1", default-features = false, features = ["advanced"] }
-tempfile = "3"
 
 [dependencies]
+sha2 = "0.10"
+tempfile = "3"
 anyhow.workspace = true
 dirs = "6"
 tiny-skia = { version = "0.11.4", default-features = false, features = ["std"] }
