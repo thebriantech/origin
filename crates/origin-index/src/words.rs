@@ -90,11 +90,44 @@ fn cues(s: &str) -> Result<Vec<(u64, String)>> {
     Ok(out)
 }
 
-fn transcribe(path: &Path, dir: &Path) -> Result<Vec<(u64, String)>> {
-    let bundle = std::env::current_exe()?
+static MANAGED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_speech_fallback(path: PathBuf) {
+    if path.is_absolute() {
+        let _ = MANAGED.set(path);
+    }
+}
+
+#[cfg(windows)]
+pub fn ocr_available() -> bool {
+    windows::Media::Ocr::OcrEngine::TryCreateFromUserProfileLanguages().is_ok()
+}
+
+#[cfg(not(windows))]
+pub fn ocr_available() -> bool {
+    let language = std::env::var("ORIGIN_OCR_LANG").unwrap_or_else(|_| "eng".into());
+    command("tesseract")
+        .arg("--list-langs")
+        .output()
+        .is_ok_and(|out| {
+            let available = String::from_utf8_lossy(&out.stdout);
+            out.status.success()
+                && language
+                    .split('+')
+                    .all(|lang| available.lines().any(|s| s.trim() == lang))
+        })
+}
+
+pub fn speech_paths() -> Result<(PathBuf, PathBuf)> {
+    let mut bundle = std::env::current_exe()?
         .parent()
         .context("missing application folder")?
         .join("whisper");
+    if !bundle.is_dir()
+        && let Some(dir) = MANAGED.get()
+    {
+        bundle = dir.clone();
+    }
     let cli = std::env::var_os("ORIGIN_WHISPER")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -115,6 +148,11 @@ fn transcribe(path: &Path, dir: &Path) -> Result<Vec<(u64, String)>> {
         Path::new(&cli).is_absolute() && Path::new(&model).is_absolute(),
         "use absolute Whisper paths"
     );
+    Ok((cli, model))
+}
+
+fn transcribe(path: &Path, dir: &Path) -> Result<Vec<(u64, String)>> {
+    let (cli, model) = speech_paths()?;
     let wav = dir.join("track.wav");
     let result = origin_media::media_command("ffmpeg")
         .args([

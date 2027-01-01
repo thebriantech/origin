@@ -23,6 +23,20 @@ struct Param {
     data: Raw,
 }
 
+static FALLBACK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Called once by the desktop before starting any workers.
+pub fn set_library_fallback(path: PathBuf) {
+    if path.is_absolute() {
+        let _ = FALLBACK.set(path);
+    }
+}
+
+/// Check the same client ABI and required symbols as the actual player.
+pub fn available() -> bool {
+    Api::load().is_ok()
+}
+
 fn library() -> Result<Library> {
     let mut paths = Vec::new();
     if let Some(file) = std::env::var_os("ORIGIN_MPV_LIBRARY") {
@@ -43,6 +57,9 @@ fn library() -> Result<Library> {
         );
         #[cfg(not(any(windows, target_os = "macos")))]
         paths.push(PathBuf::from("libmpv.so.2"));
+        if let Some(path) = FALLBACK.get().filter(|p| p.is_file()) {
+            paths.push(path.clone());
+        }
     }
     for path in paths {
         // SAFETY: Only load the installed runtime or an explicit user override.

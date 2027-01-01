@@ -2,6 +2,7 @@
 //! read the most recent frame, never a backlog of decoded video.
 mod mpv;
 use anyhow::{Context, Result, ensure};
+pub use mpv::{available, set_library_fallback};
 use std::{
     path::PathBuf,
     sync::{
