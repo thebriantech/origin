@@ -445,7 +445,21 @@ impl Viewer {
             };
             let volume = if self.muted { 0 } else { app.volume };
             let mut controls = row![
-                app.action(label, Msg::Transport(Action::Toggle), true),
+                if app.manager.available(Tool::Playback) {
+                    app.action(label, Msg::Transport(Action::Toggle), true)
+                } else {
+                    row![
+                        app.action(
+                            "Set up playback",
+                            Feature::Worker(Tool::Playback).message(),
+                            false
+                        ),
+                        Feature::Worker(Tool::Playback).badge(p)
+                    ]
+                    .spacing(5)
+                    .align_y(Alignment::Center)
+                    .into()
+                },
                 text(format!("{}  /  {}", clock(self.cursor), clock(self.end))).size(14),
                 app.action(
                     if self.origin == 0 {

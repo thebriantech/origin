@@ -118,7 +118,7 @@ impl Imports {
         Ok(Task::run(rx, |m| m))
     }
 
-    pub fn panel(&self, p: Palette) -> Column<'_, Msg> {
+    pub fn panel(&self, p: Palette, manager: &manager::Manager) -> Column<'_, Msg> {
         let mut list = Column::new().spacing(8);
         if self.expanded {
             let settings = self.settings;
@@ -135,14 +135,22 @@ impl Imports {
                         })
                 };
             }
+            macro_rules! optional {
+                ($name:literal,$field:ident,$feature:expr) => {
+                    row![setting!($name, $field)]
+                        .spacing(6)
+                        .align_y(Alignment::Center)
+                        .push_maybe((!manager.ready($feature)).then(|| $feature.badge(p)))
+                };
+            }
             list = list.push(
                 iced::widget::column![
                     text("Next import").size(13).color(p.accent),
                     setting!("1 hash worker", light),
                     setting!("Skip scene scan", quick),
-                    setting!("Video sound", tracks),
-                    setting!("Read text (OCR)", ocr),
-                    setting!("Transcribe speech", speech),
+                    optional!("Video sound", tracks, Feature::Model(Pack::Sound)),
+                    optional!("Read text (OCR)", ocr, Feature::Worker(Tool::Ocr)),
+                    optional!("Transcribe speech", speech, Feature::Worker(Tool::Speech)),
                     setting!("Rescan every 5 min", monitor)
                 ]
                 .spacing(8),

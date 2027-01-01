@@ -3,6 +3,9 @@ mod appearance;
 use appearance::{Appearance, Palette};
 mod details;
 mod gallery;
+mod guidance;
+use guidance::Feature;
+use packs::{Pack, components::Tool};
 mod icons;
 mod imports;
 use gallery::Mode;
@@ -365,6 +368,14 @@ impl App {
     }
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
+        if (!self.manager.open || matches!(msg, Msg::Pick))
+            && let Some(feature) = self.setup_for(&msg)
+        {
+            if matches!(msg, Msg::Image(_) | Msg::AudioReference(_) | Msg::Add(_)) {
+                self.busy = false;
+            }
+            return self.manage(manager::Action::Explain(feature));
+        }
         match msg {
             #[cfg(feature = "ui-smoke")]
             Msg::Rendered => {
@@ -491,8 +502,16 @@ impl App {
                 }
                 #[cfg(feature = "ui-smoke")]
                 if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
-                    if std::env::var_os("ORIGIN_TEST_MODELS").is_some() {
-                        self.manager.open = true;
+                    if let Ok(mode) = std::env::var("ORIGIN_TEST_MODELS") {
+                        self.imports.expanded = mode == "options";
+                        if !self.imports.expanded {
+                            let action = match mode.as_str() {
+                                "sound" => manager::Action::Explain(Feature::Model(Pack::Sound)),
+                                "words" => manager::Action::Explain(Feature::Words),
+                                _ => manager::Action::Open,
+                            };
+                            let _ = self.manage(action);
+                        }
                     }
                     if std::env::var_os("ORIGIN_TEST_HOVER").is_some() {
                         self.hover.enter(0);
@@ -699,7 +718,11 @@ impl App {
             let (lead, tip) = if let Some(error) = &self.page.error {
                 actions = actions
                     .push(self.action("All media", Msg::All, false))
-                    .push(self.action("AI models", Msg::Models(manager::Action::Open), true));
+                    .push(if self.mode == Mode::Words {
+                        self.action("Set up Words", Feature::Words.message(), true)
+                    } else {
+                        self.action("AI models", Msg::Models(manager::Action::Open), true)
+                    });
                 ("Request failed", error.as_str())
             } else if self.busy {
                 ("Working…", self.message.as_str())
@@ -715,7 +738,9 @@ impl App {
                 )
             } else if self.page.roots.is_empty() {
                 actions = actions.push(self.action("Add folder", Msg::Pick, true));
-                if !packs::Pack::Vision.ready() || !packs::Pack::Sound.ready() {
+                if self.missing_mode(Mode::Scenes).is_some()
+                    || self.missing_mode(Mode::Sounds).is_some()
+                {
                     actions = actions.push(self.action(
                         "Set up AI",
                         Msg::Models(manager::Action::Open),

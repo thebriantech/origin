@@ -97,7 +97,7 @@ impl App {
 
     pub(super) fn sidebar(&self) -> Element<'_, Msg> {
         let p = self.appearance.palette();
-        let mut folders = self.imports.panel(p);
+        let mut folders = self.imports.panel(p, &self.manager);
         for (path, status) in &self.page.roots {
             let name = path
                 .file_name()
@@ -193,6 +193,13 @@ impl App {
         .style(move |_, s| quiet(p, s, true))
         .padding(10)
         .on_press_maybe((!self.busy).then_some(Msg::Pick));
+        let media = Feature::Worker(Tool::Media);
+        let with_media = |item: Element<'static, Msg>| {
+            row![item]
+                .push_maybe((!self.manager.ready(media)).then(|| media.badge(p)))
+                .spacing(6)
+                .align_y(Alignment::Center)
+        };
         let options = if self.imports.expanded {
             "Hide options"
         } else {
@@ -201,7 +208,7 @@ impl App {
         container(
             column![
                 container(brand).padding([4, 8]),
-                add,
+                with_media(add.into()),
                 nav,
                 container(text("Source folders").size(14).font(bold()).color(p.dim))
                     .padding([0, 10]),
@@ -216,7 +223,7 @@ impl App {
                         },
                         Msg::Models(manager::Action::Open)
                     ),
-                    link(Icon::Locate, "Find sound", Msg::PickSound),
+                    with_media(link(Icon::Locate, "Find sound", Msg::PickSound).into()),
                     link(Icon::Options, options, Msg::Options)
                 ]
             ]
@@ -272,6 +279,7 @@ impl App {
         ]
         .spacing(6)
         .align_y(Alignment::Center);
+        let field = field.push_maybe(self.missing_mode(Mode::Scenes).map(|f| f.badge(p)));
         #[cfg(windows)]
         let field = field.push(tool(
             p,
@@ -304,7 +312,7 @@ impl App {
         ]
         .spacing(12)
         .align_y(Alignment::Center);
-        let mut tabs = Row::new().spacing(6);
+        let mut tabs = Row::new().spacing(5).align_y(Alignment::Center);
         for (label, icon, mode) in [
             ("Scenes", Icon::Scene, Mode::Scenes),
             ("File name", Icon::Folder, Mode::Names),
@@ -322,6 +330,9 @@ impl App {
                 .style(move |_, s| quiet(p, s, active))
                 .on_press_maybe((!self.busy).then_some(Msg::Mode(mode))),
             );
+            if let Some(feature) = self.missing_mode(mode) {
+                tabs = tabs.push(feature.badge(p));
+            }
         }
         column![bar, tabs].spacing(10).into()
     }
@@ -521,19 +532,26 @@ impl App {
             tooltip::Position::Top,
         )
         .snap_within_viewport(true);
+        let requirement = if !self.manager.available(Tool::Media) {
+            Tool::Media
+        } else {
+            Tool::Playback
+        };
         let mut info = column![
             preview,
-            row![
-                location,
-                tool(p, Icon::Copy, "Copy path", Some(Msg::Copy(path))),
-                tool(
+            row![location,]
+                .push_maybe(
+                    (play && !self.manager.available(requirement))
+                        .then(|| Feature::Worker(requirement).badge(p))
+                )
+                .push(tool(p, Icon::Copy, "Copy path", Some(Msg::Copy(path))))
+                .push(tool(
                     p,
                     Icon::Folder,
                     "Show file",
                     Some(Msg::Show(card.path.clone()))
-                )
-            ]
-            .align_y(Alignment::Center)
+                ))
+                .align_y(Alignment::Center)
         ]
         .spacing(7);
         if !card.detail.is_empty() {
