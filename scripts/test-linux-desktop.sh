@@ -56,6 +56,13 @@ click 183 39
 capture light
 grep -qi 'matching' light.txt
 grep -q light "$XDG_CONFIG_HOME/Origin/appearance.txt"
+# Exercise the native setup screen without initiating network requests.
+click 82 690
+capture models
+grep -qi 'Multilingual' models.txt
+xdotool key Escape
+capture library
+grep -qi 'matching' library.txt
 SESSION
 python3 - <<'PY'
 from pathlib import Path
