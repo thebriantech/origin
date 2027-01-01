@@ -8,7 +8,8 @@ cd "$out"
 mkdir media config data cache
 export XDG_CONFIG_HOME=$out/config XDG_DATA_HOME=$out/data XDG_CACHE_HOME=$out/cache
 export ORIGIN_DESKTOP_DB=$out/test.db
-unset WAYLAND_DISPLAY
+export ORIGIN_PACKS_DIR=$out/packs
+unset WAYLAND_DISPLAY ORIGIN_MODEL_DIR ORIGIN_CLAP_DIR ORIGIN_LANGUAGE_DIR
 ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=640x360:rate=25:duration=45 \
     -c:v libx264 -preset ultrafast -pix_fmt yuv420p media/demo.mp4
 ffmpeg -nostdin -v error -f lavfi -i smptebars=size=640x360 -frames:v 1 -threads 1 media/image.png
@@ -63,6 +64,16 @@ grep -qi 'Multilingual' models.txt
 xdotool key Escape
 capture library
 grep -qi 'matching' library.txt
+# An unavailable search offers the relevant installer, without downloading anything.
+xdotool key ctrl+3
+sleep 0.4
+xdotool key Return
+capture soundsetup
+grep -qi 'CLAP' soundsetup.txt
+xdotool key Escape
+capture restored
+grep -qi 'demo.mp4' restored.txt
+test ! -d "$ORIGIN_PACKS_DIR"
 SESSION
 python3 - <<'PY'
 from pathlib import Path
