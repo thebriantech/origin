@@ -1,4 +1,4 @@
-"""Opt-in download of pinned vision weights. Python 3.10+, no third-party dependencies."""
+"""Opt-in download of pinned Origin models. Python 3.10+, no third-party dependencies."""
 import argparse
 import hashlib
 import shutil
@@ -7,13 +7,19 @@ import urllib.request
 from pathlib import Path
 
 
+PACKS = {"vision": "siglip2", "sound": "clap", "language": "multilingual"}
+
 REVISIONS = {
+    "clap": "Xenova/clap-htsat-unfused/resolve/c28f2883575e590e04d3146ff0713c2448d691ba",
     "siglip2": "onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e35000301332db9d8d769b3c0f9d5af72ad",
     "clip": "Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523",
     "multilingual": "sentence-transformers/clip-ViT-B-32-multilingual-v1/resolve/58edf8cada9e398793dca955574a48cbb7f18be2",
 }
 
 SHA256 = {
+    "clap/tokenizer.json": "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
+    "clap/onnx/audio_model.onnx": "a1c2b43c44f71e0fa841a4b86700886c199bf87699ea45632c4d831bc6c88957",
+    "clap/onnx/text_model.onnx": "6df7c51f2d78e236a03f2b816e613d538c815639d13644fe7c2124f439da9648",
     "clip/preprocessor_config.json": "6f638fb9401a6d6296feff533ee7efe657b787c49f954f82f5906b36ef2a1b1f",
     "clip/tokenizer.json": "f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd",
     "clip/onnx/text_model_quantized.onnx": "73baab855d406190da9faa498cfedf65f15cf309f4cc7385b7b032e6d08e5c3a",
@@ -37,15 +43,24 @@ def verify(path, expected):
         raise ValueError(f"SHA-256 mismatch for {path}. Choose a new directory or inspect this file.")
 
 
-def fetch(directory, benchmark):
+def fetch(directory, benchmark=False, *, models=("vision",), check=False):
+    selected = {PACKS[key] for key in models}
+    if benchmark:
+        selected.update(("siglip2", "clip", "multilingual"))
+    errors = []
     for name, checksum in SHA256.items():
         model, file = name.split("/", 1)
-        if not benchmark and model != "siglip2":
+        if model not in selected:
             continue
         dest = directory / name
-        if dest.exists():
-            verify(dest, checksum)
-            print("Verified", dest)
+        if check or dest.exists():
+            try:
+                verify(dest, checksum)
+                print("Verified", dest)
+            except (ValueError, OSError) as exc:
+                if not check:
+                    raise
+                errors.append(str(exc))
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         url = f"https://huggingface.co/{REVISIONS[model]}/{file}"
@@ -56,11 +71,21 @@ def fetch(directory, benchmark):
                 shutil.copyfileobj(response, stream, length=1024 * 1024)
             verify(partial, checksum)
             partial.replace(dest)
+    if errors:
+        raise ValueError("\n".join(errors))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, nargs="?", default=Path("models"))
-    parser.add_argument("--benchmark", action="store_true", help="also download CLIP comparisons")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--benchmark", action="store_true", help="vision and CLIP comparisons")
+    group.add_argument("--models", nargs="+", choices=PACKS, default=["vision"],
+                       help="one or more packs (default: vision)")
+    parser.add_argument("--check", action="store_true",
+                        help="verify selected files offline without creating or downloading anything")
     args = parser.parse_args()
-    fetch(args.directory, args.benchmark)
+    try:
+        fetch(args.directory, args.benchmark, models=args.models, check=args.check)
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"Model setup failed: {exc}\n")

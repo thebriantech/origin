@@ -21,6 +21,10 @@ python -m pip install onnxruntime==1.23.2
 python fetch_vision.py .
 ```
 
+For sound effects, run `python fetch_vision.py . --models sound` (about 593 MiB). For multilingual matching of indexed OCR and speech, use `--models language`. This pack does not transcribe audio or run OCR. Select all three with `--models vision sound language`. Only the requested packs are fetched. Existing verified files are reused.
+
+To audit the selected packs without a network connection or changes to disk, run `python fetch_vision.py . --models vision sound language --check`. Omit any packs you did not install. A missing or mismatched file produces a nonzero exit code. Move aside a damaged file before retrying the download.
+
 **Windows PowerShell**
 
 ```powershell
