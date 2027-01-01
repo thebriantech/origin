@@ -12,7 +12,7 @@ Index local media, find exact copies, sample videos and [search images and scene
 
 ## Try the desktop
 
-Extract the unsigned core archive and launch `Origin.exe` on Windows x64 or `./Origin` on Ubuntu 24.04 x64. Start with filename search. Follow the [setup guide](docs/BUILDS.md) to install media tools, ONNX Runtime and models separately, then use the [desktop guide](docs/DESKTOP.md) to try the other features. Add local folders, search by description, image or file name, locate a reference sound in one track and preview timed hits.
+Extract the unsigned core archive and launch `Origin.exe` on Windows x64 or `./Origin` on Ubuntu 24.04 x64. On current development builds, open **AI models** and select **Install all** or a single model. After setup, choose **Add folder** or **Refresh folders**. The [published alpha.1](https://github.com/thebriantech/origin/blob/v0.1.0-alpha.1/docs/BUILDS.md) predates this screen and requires manual setup. See the [desktop guide](docs/DESKTOP.md) for the other features. Add local folders, search by description, image or file name, locate a reference sound in one track and preview timed hits.
 
 ## Measure performance
 

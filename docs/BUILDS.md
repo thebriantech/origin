@@ -2,17 +2,33 @@
 
 These unsigned alpha archives are for Windows x64 and Ubuntu 24.04 x64. macOS is untested and has no package. The file name and BUILD.txt identify the Git revision. Verify the adjacent SHA-256 file before extracting into a new folder. On Linux use `sha256sum -c *.sha256`. On Windows compare `Get-FileHash .\Origin-*.zip` with the checksum file.
 
+## AI setup in development builds
+
+The published alpha.1 uses [manual setup](https://github.com/thebriantech/origin/blob/v0.1.0-alpha.1/docs/BUILDS.md). In newer desktop builds choose **AI models** in the sidebar or **Set up AI** in an empty library. Select **Install all** or choose an individual feature. No Python, terminal or administrator account is needed for the model installer on a system with curl and tar available.
+
+| Feature | Approximate download | What it enables |
+| --- | ---: | --- |
+| Images & video | 394 MiB | Find a photo or shot by text or reference image |
+| Sound effects | 593 MiB | Find indexed sounds by description or sample |
+| Multilingual text | 133 MiB | Search existing OCR and speech text by meaning |
+
+Origin downloads the selected files from Hugging Face and missing ONNX Runtime and media tools from GitHub. Allow up to 189 MiB extra for these downloads on Windows, 161 MiB on Ubuntu, and additional space for extraction. SHA-256 verification precedes installation. Cancel stops the current download and retains completed packs. Setup uses system curl and tar on Windows and Linux. On Ubuntu the two commands must be in /usr/bin.
+
+Choose **Add folder** for a new library or **Refresh folders** to queue online sources again. Origin leaves originals and existing catalog entries in place. **Check & repair** reuses valid files and replaces damaged files. **Update** appears when a later build specifies a new model revision. **Remove** asks for confirmation and only removes packs managed by Origin. Shared tools and existing vectors remain. Manually installed packs beside the app or selected by environment variables take precedence and are verified in place.
+
+The default download folder is `%LOCALAPPDATA%\Origin\packs` on Windows and `$XDG_DATA_HOME/Origin/packs` (normally `~/.local/share/Origin/packs`) on Linux. Use an absolute `ORIGIN_PACKS_DIR` to override it. Reserve this folder for Origin. The CLI requires explicit model and runtime paths. Playback with libmpv, OCR and speech transcription still use their separate components.
+
 ## Running the app
 
 - **Windows x64** — extract the ZIP and run `Origin.exe`. The CLI is `origin-cli.exe`.
 - **Ubuntu 24.04 x64** — install `ffmpeg`, `libmpv2`, `libxkbcommon0` and a desktop session with a file portal. Extract with `tar -xzf` and run `./Origin`. The CLI is `./origin`. The launcher uses a local `libonnxruntime.so` when included. For the CLI set `ORT_DYLIB_PATH` to its absolute path.
 - Use an empty test catalog by setting `ORIGIN_DESKTOP_DB` to an absolute path in a writable folder. The app can read and write the normal user catalog if this variable is omitted.
 
-**Core** archives include the desktop, CLI, Linux launcher where applicable, an optional model downloader, setup instructions, build metadata and license notices. No AI models, databases, user files or third-party runtime packages are uploaded. Install FFmpeg with ffprobe on PATH and libmpv ABI 2 for playback (on Windows place `libmpv-2.dll` beside Origin.exe). For AI search, configure ONNX Runtime with API 23 support and the corresponding model directories. The repository's docs/VISION.md, docs/SOUND.md and docs/DESKTOP.md cover model setup. The core build alone supports catalog and filename checks.
+**Core** archives include the desktop, CLI, Linux launcher where applicable, an optional model downloader, setup instructions, build metadata and license notices. No AI models, databases, user files or third-party runtime packages are uploaded. Install FFmpeg with ffprobe on PATH and libmpv ABI 2 for playback (on Windows place `libmpv-2.dll` beside Origin.exe). AI models can be installed inside the desktop. For manual configuration, use ONNX Runtime with API 23 support and the corresponding model directories. The repository's docs/VISION.md, docs/SOUND.md and docs/DESKTOP.md cover model setup. The core build alone supports catalog and filename checks.
 
 **Private** archives include local SigLIP 2, CLAP and multilingual models with ONNX Runtime. Windows includes FFmpeg, ffprobe and libmpv and can include whisper.cpp. Linux uses the system media libraries. OCR and speech require their respective workers. Keep private archives local pending distribution and license review.
 
-## First visual search
+## Optional Python setup for the CLI and manual installations
 
 Install FFmpeg and ffprobe first. For visual indexing and search, run the following from the extracted core folder in a Python 3.12 virtual environment. The downloader fetches about 393 MiB from Hugging Face. It runs only when you invoke it. Keep the folder in a writable location.
 
