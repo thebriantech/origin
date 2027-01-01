@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 COMMON = {"LICENSE", "NOTICE", "THIRD_PARTY.md", "DEPENDENCIES.txt", "RUST-COPYRIGHT.html",
-          "BUILD.txt", "SETUP.md", "fetch_vision.py"}
+          "BUILD.txt", "SETUP.md", "fetch_vision.py", "start_ai.py"}
 BINARIES = {"windows": {"Origin.exe", "origin-cli.exe"},
             "linux": {"Origin", "origin", "origin-desktop"}}
 

@@ -31,6 +31,7 @@ def contents(build, pack):
                  "Origin": ROOT / "scripts/origin-linux.sh"}
     files["SETUP.md"] = ROOT / "docs/BUILDS.md"
     files["fetch_vision.py"] = ROOT / "scripts/fetch_vision.py"
+    files["start_ai.py"] = ROOT / "scripts/start_ai.py"
     for name in ("LICENSE", "NOTICE", "THIRD_PARTY.md"):
         files[name] = ROOT / name
     if pack:
