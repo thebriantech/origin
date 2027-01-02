@@ -23,15 +23,20 @@ pub struct Imports {
     pub progress: Option<library::Progress>,
     pub note: String,
     pub settings: origin_index::queue::Settings,
-    pub expanded: bool,
+    pub options_open: bool,
+    pub save_error: Option<String>,
 }
 
 impl Imports {
     pub fn update(&mut self, cmd: Control) -> Task<Msg> {
+        let saving = matches!(cmd, Control::Configure(_));
         match self.apply(cmd) {
             Ok(t) => t,
             Err(e) => {
                 self.note = format!("Queue unavailable · {e:#}");
+                if saving {
+                    self.save_error = Some(format!("Could not save options. {e:#}"));
+                }
                 Task::none()
             }
         }
@@ -48,6 +53,7 @@ impl Imports {
             Control::Start => {}
             Control::Configure(s) => {
                 q.save(s)?;
+                self.save_error = None;
                 self.settings = s;
             }
             Control::Add(root) => {
@@ -118,44 +124,8 @@ impl Imports {
         Ok(Task::run(rx, |m| m))
     }
 
-    pub fn panel(&self, p: Palette, manager: &manager::Manager) -> Column<'_, Msg> {
+    pub fn queue_panel(&self, p: Palette) -> Column<'_, Msg> {
         let mut list = Column::new().spacing(8);
-        if self.expanded {
-            let settings = self.settings;
-            macro_rules! setting {
-                ($name:literal,$field:ident) => {
-                    iced::widget::checkbox($name, settings.$field)
-                        .size(15)
-                        .text_size(13)
-                        .on_toggle(move |value| {
-                            Msg::Control(Control::Configure(origin_index::queue::Settings {
-                                $field: value,
-                                ..settings
-                            }))
-                        })
-                };
-            }
-            macro_rules! optional {
-                ($name:literal,$field:ident,$feature:expr) => {
-                    row![setting!($name, $field)]
-                        .spacing(6)
-                        .align_y(Alignment::Center)
-                        .push_maybe((!manager.ready($feature)).then(|| $feature.badge(p)))
-                };
-            }
-            list = list.push(
-                iced::widget::column![
-                    text("Next import").size(13).color(p.accent),
-                    setting!("1 hash worker", light),
-                    setting!("Skip scene scan", quick),
-                    optional!("Video sound", tracks, Feature::Model(Pack::Sound)),
-                    optional!("Read text (OCR)", ocr, Feature::Worker(Tool::Ocr)),
-                    optional!("Transcribe speech", speech, Feature::Worker(Tool::Speech)),
-                    setting!("Rescan every 5 min", monitor)
-                ]
-                .spacing(8),
-            );
-        }
         for item in &self.entries {
             let id = item.id;
             let (caption, control) = match item.state.as_str() {

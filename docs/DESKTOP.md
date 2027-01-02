@@ -12,7 +12,7 @@ Browse your library and choose **File name** (Ctrl+2) to search paths. **Words**
 
 Hover over a yellow **ⓘ** for an explanation, then click it to open the relevant setup screen. Trying an unavailable search also opens setup. Press Escape to return to your results. Downloads start only when you choose to install. See [download sizes and system prompts](BUILDS.md).
 
-- **Scenes**, **Use image** and clipboard search use SigLIP 2. **Sound AI** and **Video sound** use CLAP. **Find sound** compares a reference directly with one recording using media tools.
+- **Scenes**, **Use image** and clipboard search use SigLIP 2. **Sound AI** and **Index audio from videos** use CLAP. **Find sound** compares a reference directly with one recording using media tools.
 - **Words** groups three independent options. OCR reads visible text, Whisper transcribes speech and the multilingual model ranks existing text by meaning. Enable OCR or speech for imports and refresh previously indexed folders. You can leave the other options off.
 - **Add folder** checks for FFmpeg and ffprobe. For audio and video, click the filename to inspect a result even if the player is missing. Choose playback setup to add libmpv.
 
@@ -60,7 +60,11 @@ Pick Videos, Images or Audio, then combine filters in **File name**. For example
 
 ### Import options
 
-Preferences persist per local catalog and take effect when the next job starts. **Skip scene scan** indexes video posters without a full decode. **Video sound** also indexes ten-second soundtrack windows with the CLAP pack. **Rescan every 5 min** rechecks online sources while idle. It is opt-in and uses polling. Folder identity checks protect missing or replaced drives. Only OS-mounted folders are supported.
+Open **Import options** in the sidebar. Click a row to change a setting. Origin saves preferences for the current catalog automatically. An import already in progress keeps its settings. Each queued folder uses the preferences in effect when it starts. Choose **Refresh folders** to apply your choices to online folders already in the library.
+
+Under **What to index**, turn off **Scan video scenes** for faster imports that use video posters. **Index audio from videos** includes ten-second soundtrack windows in Sound AI. Select **Set up** beside a missing feature, follow its installation steps and choose **Enable for imports**. Press Escape to return to the options, then Escape again to return to your results.
+
+Under **Background activity**, **Reduce disk load** limits file hashing to one worker instead of two. **Auto-refresh folders** checks online sources every five minutes while Origin is open and idle. It is opt-in and uses polling. Folder identity checks protect missing or replaced drives. Only OS-mounted folders are supported.
 
 **Read text (OCR)** indexes photos and sampled video frames. Windows uses the installed profile OCR languages. Other platforms need Tesseract in PATH with `ORIGIN_OCR_LANG` such as `eng+vie`. **Transcribe speech** uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a multilingual model. For a manual installation, put the executable, libraries and `ggml-tiny.bin` under `whisper` next to the app or set absolute paths in `ORIGIN_WHISPER` and `ORIGIN_WHISPER_MODEL`. Temporary mono audio and transcripts are removed after each file. These workers stop between files or OCR frames. Their results are stored in the private local catalog. Use **Words** for case-insensitive literal search, with optional double quotes. Prefix a query with `~` to rank OCR and speech lines across languages, e.g. `~một chiếc xe qua cầu`. Semantic scores are similarities. The result keeps its original text. The same syntax works in CLI `search-words` and MCP `search_words`.
 
@@ -68,7 +72,7 @@ The optional [multilingual pack](https://huggingface.co/sentence-transformers/cl
 
 ### Managing imports
 
-Each catalog has a private SQLite queue beside it with the suffix `.jobs`. Only one window owns that queue. Imports run one folder at a time. **Pause** retains the job across restarts. **Resume** rechecks the source, skips unchanged media and continues from completed files and committed vectors. It can repeat part of the current clip. **Cancel** removes the job and keeps completed data. Closing the app leaves active work queued for the next launch. Reconnect an unavailable drive and choose **Retry**. **1 hash worker** reduces concurrent metadata work for the next import from two workers to one.
+Each catalog has a private SQLite queue beside it with the suffix `.jobs`. Only one window owns that queue. Imports run one folder at a time. **Pause** retains the job across restarts. **Resume** rechecks the source, skips unchanged media and continues from completed files and committed vectors. It can repeat part of the current clip. **Cancel** removes the job and keeps completed data. Closing the app leaves active work queued for the next launch. Reconnect an unavailable drive and choose **Retry**.
 
 The catalog lives in `%LOCALAPPDATA%\Origin\desktop.sqlite3`, separate from the default CLI catalog. Override it with an absolute path in `ORIGIN_DESKTOP_DB`. The database contains private paths, vectors and previews. Keep it outside indexed folders. Older media remain indexed until a rescan. Copying or moving the app does not relocate this catalog.
 

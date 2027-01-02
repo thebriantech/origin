@@ -97,7 +97,7 @@ impl App {
 
     pub(super) fn sidebar(&self) -> Element<'_, Msg> {
         let p = self.appearance.palette();
-        let mut folders = self.imports.panel(p, &self.manager);
+        let mut folders = self.imports.queue_panel(p);
         for (path, status) in &self.page.roots {
             let name = path
                 .file_name()
@@ -200,11 +200,6 @@ impl App {
                 .spacing(6)
                 .align_y(Alignment::Center)
         };
-        let options = if self.imports.expanded {
-            "Hide options"
-        } else {
-            "Import options"
-        };
         container(
             column![
                 container(brand).padding([4, 8]),
@@ -224,7 +219,7 @@ impl App {
                         Msg::Models(manager::Action::Open)
                     ),
                     with_media(link(Icon::Locate, "Find sound", Msg::PickSound).into()),
-                    link(Icon::Options, options, Msg::Options)
+                    link(Icon::Options, "Import options", Msg::Options)
                 ]
             ]
             .spacing(18),

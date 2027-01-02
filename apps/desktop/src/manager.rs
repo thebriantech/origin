@@ -12,7 +12,7 @@ use packs::{
 pub enum Action {
     Open,
     Explain(Feature),
-    Enable(Tool),
+    Enable(Feature),
     Close,
     Install(Option<Pack>),
     AddTool(Tool),
@@ -105,7 +105,7 @@ impl App {
             Close => {
                 m.open = false;
                 m.confirm = None;
-                if self.viewer.is_none() && !self.busy {
+                if self.viewer.is_none() && !self.imports.options_open && !self.busy {
                     return text_input::focus(text_input::Id::new("query"));
                 }
             }
@@ -140,6 +140,11 @@ impl App {
                         || (component == Some(Tool::Ocr) && !self.imports.settings.ocr) => {
                         "Installed. Choose Enable for imports below to start indexing this feature.".into()
                     }
+                    Ok(()) if !m.removing && self.imports.options_open
+                        && m.focus == Some(Feature::Model(Pack::Sound))
+                        && !self.imports.settings.tracks => {
+                        "CLAP is ready. Enable audio from videos for future imports.".into()
+                    }
                     Ok(()) if m.removing => {
                         "Model removed. Your catalog and media are unchanged.".into()
                     }
@@ -154,18 +159,17 @@ impl App {
                 }
             }
             _ if m.stop.is_some() || self.busy || self.imports.progress.is_some() => {}
-            Enable(tool) => {
-                if m.available(tool) {
+            Enable(feature) => {
+                if m.ready(feature) {
                     let mut s = self.imports.settings;
-                    match tool {
-                        Tool::Ocr => s.ocr = true,
-                        Tool::Speech => s.speech = true,
+                    match feature {
+                        Feature::Worker(Tool::Ocr) => s.ocr = true,
+                        Feature::Worker(Tool::Speech) => s.speech = true,
+                        Feature::Model(Pack::Sound) => s.tracks = true,
                         _ => return Task::none(),
                     }
                     let task = self.imports.update(Control::Configure(s));
-                    if self.imports.settings.ocr != s.ocr
-                        || self.imports.settings.speech != s.speech
-                    {
+                    if self.imports.save_error.is_some() {
                         m.failed = true;
                         m.status = self.imports.note.clone();
                         return task;
@@ -179,6 +183,7 @@ impl App {
                 }
             }
             Refresh => {
+                self.imports.options_open = false;
                 m.open = false;
                 m.installed = false;
                 m.status.clear();
@@ -257,9 +262,16 @@ impl App {
         let ready = PACKS.iter().filter(|pack| pack.ready()).count();
         let (runtime, tools) = packs::dependencies();
         let all = ready == 3 && runtime && tools;
+        let back = if self.imports.options_open {
+            "Back to options"
+        } else if self.viewer.is_some() {
+            "Back to preview"
+        } else {
+            "Back to library"
+        };
         let mut content = column![
             row![image(self.logo.clone()).width(32).height(32),text("AI models & tools").size(27).font(bold()),horizontal_space(),
-                self.theme_switch(),command(if self.viewer.is_some(){"Back to preview"}else{"Back to library"},Close,false,true)].spacing(12).align_y(Alignment::Center),
+                self.theme_switch(),command(back,Close,false,true)].spacing(12).align_y(Alignment::Center),
             text("Search runs on this computer. Downloads contact GitHub and Hugging Face. Your media stays here.").color(p.dim).size(14),
         ].spacing(15).max_width(880);
         let mut extras = Vec::new();
@@ -428,7 +440,19 @@ impl App {
             ]
             .spacing(12)
             .align_y(Alignment::Center);
-            if m.confirm == Some(pack) {
+            if self.imports.options_open
+                && m.focus == Some(Feature::Model(Pack::Sound))
+                && pack == Pack::Sound
+                && m.ready(Feature::Model(pack))
+                && !self.imports.settings.tracks
+            {
+                line = line.push(command(
+                    "Enable for imports",
+                    Enable(Feature::Model(pack)),
+                    true,
+                    !locked,
+                ));
+            } else if m.confirm == Some(pack) {
                 line = line
                     .push(command("Keep", Cancel, false, true))
                     .push(command("Confirm removal", Confirm(pack), true, !locked))
@@ -474,7 +498,11 @@ impl App {
                 .width(Fill),
                 command(
                     label,
-                    if enable { Enable(tool) } else { AddTool(tool) },
+                    if enable {
+                        Enable(Feature::Worker(tool))
+                    } else {
+                        AddTool(tool)
+                    },
                     !present || enable,
                     (!present || enable) && !locked
                 )
@@ -489,6 +517,9 @@ impl App {
             }
             Some(Feature::Worker(Tool::Media)) => {
                 "Use Add folder after setup. Existing catalog entries remain available."
+            }
+            Some(Feature::Model(Pack::Sound)) if self.imports.options_open => {
+                "Enable audio from videos, then refresh existing folders to include their soundtracks."
             }
             Some(Feature::Model(Pack::Vision | Pack::Sound)) => {
                 "After setup, refresh existing folders. File name search works without AI."

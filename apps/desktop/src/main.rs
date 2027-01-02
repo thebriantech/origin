@@ -8,6 +8,7 @@ use guidance::Feature;
 use packs::{Pack, components::Tool};
 mod icons;
 mod imports;
+mod options;
 use gallery::Mode;
 mod library;
 mod manager;
@@ -28,6 +29,10 @@ use library::{Job, PAGE, Page, Visual};
 use std::path::PathBuf;
 
 const BRAND: &[u8] = include_bytes!("../../../assets/brand/origin.png");
+fn escape(key: iced::keyboard::Key, msg: Msg) -> Option<Msg> {
+    (key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)).then_some(msg)
+}
+
 fn main() -> iced::Result {
     packs::configure();
     #[cfg(windows)]
@@ -62,10 +67,11 @@ fn main() -> iced::Result {
     let application = application.subscription(|_app| {
         let mut events = vec![window::resize_events().map(|(_, size)| Msg::Width(size.width))];
         events.extend(_app.hover.subscription(&_app.page));
-        if _app.manager.open {
-            events.push(iced::keyboard::on_key_press(|key, _| {
-                (key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape))
-                    .then_some(Msg::Models(manager::Action::Close))
+        if _app.manager.open || _app.imports.options_open {
+            events.push(iced::keyboard::on_key_press(if _app.manager.open {
+                |key, _| escape(key, Msg::Models(manager::Action::Close))
+            } else {
+                |key, _| escape(key, Msg::Options)
             }));
         } else if _app.viewer.is_some() {
             events.push(iced::keyboard::on_key_press(viewer::shortcut));
@@ -445,7 +451,13 @@ impl App {
                         "Theme changed for this session. Could not save preference.".into();
                 }
             }
-            Msg::Options => self.imports.expanded = !self.imports.expanded,
+            Msg::Options => {
+                self.imports.options_open = !self.imports.options_open;
+                self.hover.reset();
+                if !self.imports.options_open {
+                    return text_input::focus(text_input::Id::new("query"));
+                }
+            }
             Msg::Rescan => {
                 if self.manager.stop.is_none()
                     && self.imports.settings.monitor
@@ -503,8 +515,8 @@ impl App {
                 #[cfg(feature = "ui-smoke")]
                 if std::env::var_os("ORIGIN_SNAPSHOT").is_some() {
                     if let Ok(mode) = std::env::var("ORIGIN_TEST_MODELS") {
-                        self.imports.expanded = mode == "options";
-                        if !self.imports.expanded {
+                        self.imports.options_open = mode == "options";
+                        if !self.imports.options_open {
                             let action = match mode.as_str() {
                                 "sound" => manager::Action::Explain(Feature::Model(Pack::Sound)),
                                 "words" => manager::Action::Explain(Feature::Words),
@@ -683,6 +695,7 @@ impl App {
             }
             Msg::Pick => {
                 self.manager.open = false;
+                self.imports.options_open = false;
                 self.busy = true;
                 return Task::perform(async { rfd::FileDialog::new().pick_folder() }, |p| {
                     p.map_or(Msg::Cancel, Msg::Add)
@@ -704,6 +717,9 @@ impl App {
     fn view(&self) -> Element<'_, Msg> {
         if self.manager.open {
             return self.model_view();
+        }
+        if self.imports.options_open {
+            return self.options_view();
         }
         if let Some(v) = &self.viewer {
             return v.view(self);
