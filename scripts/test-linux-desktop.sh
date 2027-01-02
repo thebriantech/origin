@@ -73,11 +73,34 @@ grep -qi 'CLAP' soundsetup.txt
 xdotool key Escape
 capture restored
 grep -qi 'demo.mp4' restored.txt
+# Change the next import without losing the current results or enabling a missing model.
+click 92 760
+capture options
+grep -qi 'Scan video scenes' options.txt
+click 240 192
+sleep 0.3
+click 578 283
+capture audio_setup
+grep -qi 'CLAP' audio_setup.txt
+xdotool key Escape
+capture options_back
+grep -qi 'video poster' options_back.txt
+xdotool key Escape
+capture options_closed
+grep -qi 'demo.mp4' options_closed.txt
 test ! -d "$ORIGIN_PACKS_DIR"
 SESSION
 python3 - <<'PY'
 from pathlib import Path
+import json
 import re
+import sqlite3
+
+
+with sqlite3.connect("file:test.db.jobs?mode=ro", uri=True) as queue:
+    settings = json.loads(queue.execute("SELECT settings FROM preferences WHERE id=1").fetchone()[0])
+    if not settings["quick"] or settings["tracks"]:
+        raise SystemExit(f"Unexpected import options: {settings}")
 
 
 def position(name):
